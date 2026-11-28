@@ -92,13 +92,13 @@ export const getStoredWidgetIconIds = (): Record<string, string> => ({ ...UPLOAD
  * сообщества (160×240). Источник выбирается так:
  * 1. идентификаторы, загруженные только что из приложения (переданы в `iconIds`);
  * 2. идентификаторы из `src/data/widgetIcons.json`;
- * 3. картинок нет — `icon_id` не передаём совсем.
- *
- * Пустой `icon_id` (например, `club<group_id>`) VK показывает как пустой
- * квадрат, поэтому такой запасной вариант намеренно не используется.
+ * 3. `club<group_id>` — фото сообщества (VK может показать пустой квадрат,
+ *    но `icon_id` для `tiles` обязателен, иначе VK отклоняет виджет);
+ * 4. если не известен и `group_id` — `icon_id` не передаём.
  */
 const resolveTileIconId = (
   iconIds?: Record<string, string>,
+  groupId?: number,
 ): ((item: MenuItem) => string | undefined) => {
   const source =
     iconIds && MENU_ITEMS.every((item) => iconIds[item.id])
@@ -107,11 +107,15 @@ const resolveTileIconId = (
         ? UPLOADED_ICON_IDS
         : undefined;
 
-  if (!source) {
-    return () => undefined;
+  if (source) {
+    return (item) => source[item.id];
   }
 
-  return (item) => source[item.id];
+  if (groupId) {
+    return () => `club${groupId}`;
+  }
+
+  return () => undefined;
 };
 
 /**
@@ -123,6 +127,7 @@ export const buildCommunityWidget = (
   appId: number,
   type: CommunityWidgetType = DEFAULT_WIDGET_TYPE,
   iconIds?: Record<string, string>,
+  groupId?: number,
 ): CommunityWidgetData => {
   const footer = {
     more: 'Открыть меню',
@@ -130,7 +135,7 @@ export const buildCommunityWidget = (
   };
 
   if (type === 'tiles') {
-    const iconId = resolveTileIconId(iconIds);
+    const iconId = resolveTileIconId(iconIds, groupId);
 
     return {
       title: WIDGET_TITLE,
@@ -169,7 +174,8 @@ export const buildWidgetCode = (
   appId: number,
   type: CommunityWidgetType = DEFAULT_WIDGET_TYPE,
   iconIds?: Record<string, string>,
-): string => `return ${JSON.stringify(buildCommunityWidget(appId, type, iconIds))};`;
+  groupId?: number,
+): string => `return ${JSON.stringify(buildCommunityWidget(appId, type, iconIds, groupId))};`;
 
 /**
  * Достаёт id раздела из адреса страницы.

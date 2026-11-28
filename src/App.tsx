@@ -64,8 +64,10 @@ export const App = () => {
 
       if (updated.ok) {
         setToast({
-          success: true,
-          text: 'Виджет обновлён: иконки загружены, плитки с картинками. Если в сообществе всё ещё список — обновите страницу.',
+          success: !updated.message,
+          text:
+            updated.message ??
+            'Виджет обновлён: иконки загружены, плитки с картинками. Если в сообществе всё ещё список — обновите страницу.',
         });
         return;
       }
@@ -75,8 +77,10 @@ export const App = () => {
 
       if (result.ok) {
         setToast({
-          success: true,
-          text: 'Виджет установлен. Проверьте верхнюю часть страницы сообщества.',
+          success: !result.message,
+          text:
+            result.message ??
+            'Виджет установлен. Проверьте верхнюю часть страницы сообщества.',
         });
         return;
       }

@@ -238,11 +238,11 @@ const getErrorReason = (error: unknown): string => {
 };
 
 export type CommunityWidgetInstallResult =
-  | { ok: true; groupId: number }
+  | { ok: true; groupId: number; message?: string }
   | { ok: false; reason: 'not-in-vk' | 'denied' | 'error'; message: string };
 
 export type CommunityWidgetUpdateResult =
-  | { ok: true; groupId: number }
+  | { ok: true; groupId: number; message?: string }
   | { ok: false; reason: 'not-in-vk' | 'no-group' | 'denied' | 'error'; message: string };
 
 /** Адрес и версия VK API для методов, которые вызываются из клиента. */
@@ -274,6 +274,55 @@ const callVkApi = async <T>(
   return payload.response as T;
 };
 
+/** Итоговый размер картинки плитки; VK требует загружать в тройном размере. */
+const TILE_IMAGE_WIDTH = 480;
+const TILE_IMAGE_HEIGHT = 720;
+
+/**
+ * Приводит картинку к 480×720 (пропорции плитки 160×240) по принципу `cover`.
+ * Квадратный исходник иначе не пройдёт проверку размера на сервере VK.
+ */
+const renderTileImage = async (blob: Blob): Promise<Blob> => {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement('canvas');
+  canvas.width = TILE_IMAGE_WIDTH;
+  canvas.height = TILE_IMAGE_HEIGHT;
+
+  const context = canvas.getContext('2d');
+  if (!context) {
+    throw new Error('Canvas недоступен в этом клиенте');
+  }
+
+  const scale = Math.max(
+    TILE_IMAGE_WIDTH / bitmap.width,
+    TILE_IMAGE_HEIGHT / bitmap.height,
+  );
+  const width = bitmap.width * scale;
+  const height = bitmap.height * scale;
+
+  context.drawImage(
+    bitmap,
+    (TILE_IMAGE_WIDTH - width) / 2,
+    (TILE_IMAGE_HEIGHT - height) / 2,
+    width,
+    height,
+  );
+  bitmap.close();
+
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (result) => {
+        if (result) {
+          resolve(result);
+        } else {
+          reject(new Error('Не удалось подготовить картинку плитки'));
+        }
+      },
+      'image/png',
+    );
+  });
+};
+
 /**
  * Загружает картинку в коллекцию сообщества и возвращает её `icon_id`.
  *
@@ -289,7 +338,7 @@ const uploadWidgetIcon = async (
   if (!imageResponse.ok) {
     throw new Error(`Не удалось прочитать картинку виджета (${imageResponse.status})`);
   }
-  const blob = await imageResponse.blob();
+  const blob = await renderTileImage(await imageResponse.blob());
 
   const { upload_url: uploadUrl } = await callVkApi<{ upload_url: string }>(
     'appWidgets.getGroupImageUploadServer',
@@ -330,20 +379,22 @@ const uploadWidgetIcon = async (
 /** Картинки, загруженные за текущую сессию: чтобы не грузить их повторно. */
 let uploadedWidgetIcons: Record<string, string> | null = null;
 
+type WidgetIconsResult =
+  | { ok: true; ids: Record<string, string> }
+  | { ok: false; message: string };
+
 /**
  * Гарантирует, что у плиток есть `icon_id`.
  *
  * Если картинки уже лежат в коллекции (данные из `widgetIcons.json`) — берём их.
  * Иначе загружаем квадратные картинки из пунктов меню и запоминаем на сессию.
  */
-const ensureWidgetIconIds = async (
-  accessToken: string,
-): Promise<Record<string, string> | undefined> => {
+const ensureWidgetIconIds = async (accessToken: string): Promise<WidgetIconsResult> => {
   if (hasAllWidgetIcons()) {
-    return getStoredWidgetIconIds();
+    return { ok: true, ids: getStoredWidgetIconIds() };
   }
   if (uploadedWidgetIcons) {
-    return uploadedWidgetIcons;
+    return { ok: true, ids: uploadedWidgetIcons };
   }
 
   try {
@@ -356,10 +407,11 @@ const ensureWidgetIconIds = async (
       );
     }
     uploadedWidgetIcons = iconIds;
-    return iconIds;
+    return { ok: true, ids: iconIds };
   } catch (error) {
+    const message = error instanceof Error ? error.message : 'неизвестная ошибка';
     console.warn('[vkBridge] не удалось загрузить картинки виджета', error);
-    return undefined;
+    return { ok: false, message };
   }
 };
 
@@ -411,11 +463,16 @@ export const updateCommunityWidget = async (
       return { ok: false, reason: 'error', message: 'Ключ сообщества не получен.' };
     }
 
-    const iconIds = await ensureWidgetIconIds(accessToken);
+    const icons = await ensureWidgetIconIds(accessToken);
 
     const body = new URLSearchParams({
       type,
-      code: buildWidgetCode(launch.appId, type, iconIds),
+      code: buildWidgetCode(
+        launch.appId,
+        type,
+        icons.ok ? icons.ids : undefined,
+        launch.groupId,
+      ),
       access_token: accessToken,
       v: VK_API_VERSION,
     });
@@ -438,7 +495,17 @@ export const updateCommunityWidget = async (
       };
     }
 
-    return { ok: true, groupId: launch.groupId };
+    return {
+      ok: true,
+      groupId: launch.groupId,
+      ...(icons.ok
+        ? {}
+        : {
+            message:
+              `Виджет обновлён, но картинки загрузить не удалось (${icons.message}). ` +
+              'Показано фото сообщества — для картинок запустите npm run widget:icons.',
+          }),
+    };
   } catch (error) {
     if (isTimeoutError(error)) {
       return {
@@ -532,6 +599,7 @@ export const installCommunityWidget = async (
   // Картинки для плиток: VK принимает только `icon_id`, поэтому перед показом
   // предпросмотра загружаем их в коллекцию сообщества ключом сообщества.
   let iconIds: Record<string, string> | undefined;
+  let iconWarning: string | undefined;
   if (!hasAllWidgetIcons()) {
     try {
       const tokenData = await withTimeout(
@@ -543,9 +611,15 @@ export const installCommunityWidget = async (
         DIALOG_TIMEOUT_MS,
       );
       if (tokenData.access_token) {
-        iconIds = await ensureWidgetIconIds(tokenData.access_token);
+        const icons = await ensureWidgetIconIds(tokenData.access_token);
+        if (icons.ok) {
+          iconIds = icons.ids;
+        } else {
+          iconWarning = icons.message;
+        }
       }
     } catch (error) {
+      iconWarning = error instanceof Error ? error.message : 'неизвестная ошибка';
       console.warn('[vkBridge] картинки виджета не загружены', error);
     }
   }
@@ -555,13 +629,23 @@ export const installCommunityWidget = async (
       bridge.send('VKWebAppShowCommunityWidgetPreviewBox', {
         group_id: groupId,
         type,
-        code: buildWidgetCode(launch.appId, type, iconIds),
+        code: buildWidgetCode(launch.appId, type, iconIds, groupId),
       }),
       PREVIEW_TIMEOUT_MS,
     );
 
     if (data.result) {
-      return { ok: true, groupId };
+      return {
+        ok: true,
+        groupId,
+        ...(iconWarning
+          ? {
+              message:
+                `Виджет установлен, но картинки загрузить не удалось (${iconWarning}). ` +
+                'Показано фото сообщества — для картинок запустите npm run widget:icons.',
+            }
+          : {}),
+      };
     }
     return { ok: false, reason: 'error', message: 'Экран установки виджета не открылся.' };
   } catch (error) {
