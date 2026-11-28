@@ -60,25 +60,26 @@
 ### Картинки плиток
 
 VK принимает картинку виджета только как `icon_id` — идентификатор изображения
-**160×240 px** из коллекции сообщества (загружать нужно 480×720 px). URL и SVG не подходят.
+**160×240 px** из коллекции сообщества. URL, локальный файл и SVG не подходят.
 
-1. Получите ключ сообщества с правом `app_widget`:
-   «Управление» → «Работа с API» → «Ключи доступа».
-2. Загрузите картинки (SVG из `src/assets/` рендерятся в PNG автоматически):
+Загрузка автоматическая, из приложения: при нажатии «Виджет» оно получает ключ сообщества
+через `VKWebAppGetCommunityToken` (`scope: 'app_widget'` — VK показывает админу окно
+подтверждения), загружает квадратные картинки `info1/hat1/wand1/admin1/quibbler1.png`
+через `appWidgets.getGroupImageUploadServer` + `appWidgets.saveGroupImage` и подставляет
+полученные `icon_id` в `code`. Заходить в настройки сообщества не нужно.
 
-   ```powershell
-   $env:VK_GROUP_TOKEN="vk1.a...."; npm run widget:icons
-   ```
+Если картинок нет, `icon_id` не передаётся вовсе — плитки будут текстовыми, но без
+пустых квадратов. Раньше вместо этого подставлялось `club<group_id>` (фото сообщества),
+но в плитках `tiles` VK такой идентификатор не отрисовывает.
 
-   Скрипт [`scripts/upload-widget-icons.mjs`](scripts/upload-widget-icons.mjs) загружает
-   изображения через `appWidgets.getGroupImageUploadServer` + `appWidgets.saveGroupImage`
-   и записывает идентификаторы в [`src/data/widgetIcons.json`](src/data/widgetIcons.json).
-3. Пересоберите приложение (`npm run build`) и переустановите виджет.
+Резервный путь для CI или ручной загрузки — [`scripts/upload-widget-icons.mjs`](scripts/upload-widget-icons.mjs):
+он делает то же самое по ключу сообщества из `VK_GROUP_TOKEN` и пишет результат
+в [`src/data/widgetIcons.json`](src/data/widgetIcons.json), откуда приложение берёт
+готовые `icon_id`.
 
-Пока картинки не загружены, в `icon_id` подставляется `club<group_id>` — главное фото
-сообщества. Это гарантирует, что виджет останется графическим (а не текстовым списком),
-но картинка у всех плиток будет одна. Смешивать источники в одном виджете нельзя,
-поэтому используются либо все загруженные картинки, либо фото сообщества.
+```powershell
+$env:VK_GROUP_TOKEN="vk1.a...."; npm run widget:icons
+```
 
 Что важно знать:
 

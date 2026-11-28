@@ -3,6 +3,11 @@ import hatImage from '../assets/hat.png';
 import wandImage from '../assets/wand.png';
 import adminImage from '../assets/admin.png';
 import quibblerImage from '../assets/quibbler.png';
+import infoWidgetImage from '../assets/info1.png';
+import hatWidgetImage from '../assets/hat1.png';
+import wandWidgetImage from '../assets/wand1.png';
+import adminWidgetImage from '../assets/admin1.png';
+import quibblerWidgetImage from '../assets/quibbler1.png';
 
 export type ModalBlock =
   | { type: 'lead'; value: string }
@@ -20,6 +25,12 @@ interface MenuItemBase {
   id: string;
   title: string;
   image: string;
+  /**
+   * Квадратная картинка для плитки виджета сообщества.
+   * Загружается в коллекцию сообщества из приложения (см. `vkBridge.ts`):
+   * VK принимает только `icon_id`, а не URL.
+   */
+  widgetImage: string;
   /** Цвет-заглушка, пока грузится изображение */
   accent: string;
 }
@@ -55,6 +66,7 @@ export const MENU_ITEMS: MenuItem[] = [
     id: 'info',
     title: 'Информация',
     image: infoImage,
+    widgetImage: infoWidgetImage,
     accent: '#10151B',
     modalTitle: 'Информация',
     blocks: [{ type: 'text', value: 'привет мир' }],
@@ -64,6 +76,7 @@ export const MENU_ITEMS: MenuItem[] = [
     id: 'distribution',
     title: 'Распределение',
     image: hatImage,
+    widgetImage: hatWidgetImage,
     accent: '#2D3343',
     modalTitle: 'Распределение',
     blocks: [{ type: 'text', value: 'привет мир' }],
@@ -73,6 +86,7 @@ export const MENU_ITEMS: MenuItem[] = [
     id: 'stick',
     title: 'Получить палочку',
     image: wandImage,
+    widgetImage: wandWidgetImage,
     accent: '#262322',
     appId: 54660044,
     url: 'https://vk.ru/app54660044',
@@ -82,6 +96,7 @@ export const MENU_ITEMS: MenuItem[] = [
     id: 'administration',
     title: 'Администрация',
     image: adminImage,
+    widgetImage: adminWidgetImage,
     accent: '#27253A',
     modalTitle: 'Администрация',
     blocks: [{ type: 'text', value: 'привет мир' }],
@@ -91,6 +106,7 @@ export const MENU_ITEMS: MenuItem[] = [
     id: 'pridira',
     title: 'Придира',
     image: quibblerImage,
+    widgetImage: quibblerWidgetImage,
     accent: '#591919',
     modalTitle: 'Придира',
     blocks: [{ type: 'text', value: 'привет мир' }],

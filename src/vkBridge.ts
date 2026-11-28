@@ -1,5 +1,11 @@
 import bridge, { parseURLSearchParamsForGetLaunchParams } from '@vkontakte/vk-bridge';
-import { DEFAULT_WIDGET_TYPE, buildWidgetCode } from './widget';
+import { MENU_ITEMS } from './data/menu';
+import {
+  DEFAULT_WIDGET_TYPE,
+  buildWidgetCode,
+  getStoredWidgetIconIds,
+  hasAllWidgetIcons,
+} from './widget';
 import type { CommunityWidgetType } from './widget';
 
 export type Appearance = 'light' | 'dark';
@@ -239,9 +245,123 @@ export type CommunityWidgetUpdateResult =
   | { ok: true; groupId: number }
   | { ok: false; reason: 'not-in-vk' | 'no-group' | 'denied' | 'error'; message: string };
 
-/** Адрес и версия VK API для серверных методов, вызываемых из клиента. */
+/** Адрес и версия VK API для методов, которые вызываются из клиента. */
 const VK_API_URL = 'https://api.vk.com/method';
 const VK_API_VERSION = '5.199';
+
+/** Вызов метода VK API ключом сообщества. */
+const callVkApi = async <T>(
+  method: string,
+  params: Record<string, string>,
+  accessToken: string,
+): Promise<T> => {
+  const body = new URLSearchParams({
+    ...params,
+    access_token: accessToken,
+    v: VK_API_VERSION,
+  });
+
+  const response = await fetch(`${VK_API_URL}/${method}`, { method: 'POST', body });
+  const payload = (await response.json()) as {
+    response?: T;
+    error?: { error_msg?: string; error_code?: number };
+  };
+
+  if (payload.error) {
+    throw new Error(payload.error.error_msg ?? `${method}: ошибка VK API`);
+  }
+
+  return payload.response as T;
+};
+
+/**
+ * Загружает картинку в коллекцию сообщества и возвращает её `icon_id`.
+ *
+ * Виджет принимает изображение только так: URL, data-URI и локальный файл
+ * в `code` не работают, нужен идентификатор из коллекции сообщества.
+ */
+const uploadWidgetIcon = async (
+  accessToken: string,
+  url: string,
+  name: string,
+): Promise<string> => {
+  const imageResponse = await fetch(url);
+  if (!imageResponse.ok) {
+    throw new Error(`Не удалось прочитать картинку виджета (${imageResponse.status})`);
+  }
+  const blob = await imageResponse.blob();
+
+  const { upload_url: uploadUrl } = await callVkApi<{ upload_url: string }>(
+    'appWidgets.getGroupImageUploadServer',
+    { image_type: '160x240' },
+    accessToken,
+  );
+
+  const form = new FormData();
+  form.append('file', blob, name);
+
+  const uploadResponse = await fetch(uploadUrl, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: form,
+  });
+  const uploadText = await uploadResponse.text();
+
+  if (!uploadResponse.ok) {
+    throw new Error(`Загрузка картинки не удалась: ${uploadText.slice(0, 120)}`);
+  }
+
+  let uploadResult: unknown;
+  try {
+    uploadResult = JSON.parse(uploadText);
+  } catch {
+    throw new Error('Сервер загрузки VK вернул не JSON');
+  }
+
+  const saved = await callVkApi<{ id: string }>(
+    'appWidgets.saveGroupImage',
+    { image: btoa(JSON.stringify(uploadResult)) },
+    accessToken,
+  );
+
+  return saved.id;
+};
+
+/** Картинки, загруженные за текущую сессию: чтобы не грузить их повторно. */
+let uploadedWidgetIcons: Record<string, string> | null = null;
+
+/**
+ * Гарантирует, что у плиток есть `icon_id`.
+ *
+ * Если картинки уже лежат в коллекции (данные из `widgetIcons.json`) — берём их.
+ * Иначе загружаем квадратные картинки из пунктов меню и запоминаем на сессию.
+ */
+const ensureWidgetIconIds = async (
+  accessToken: string,
+): Promise<Record<string, string> | undefined> => {
+  if (hasAllWidgetIcons()) {
+    return getStoredWidgetIconIds();
+  }
+  if (uploadedWidgetIcons) {
+    return uploadedWidgetIcons;
+  }
+
+  try {
+    const iconIds: Record<string, string> = {};
+    for (const item of MENU_ITEMS) {
+      iconIds[item.id] = await uploadWidgetIcon(
+        accessToken,
+        item.widgetImage,
+        `${item.id}.png`,
+      );
+    }
+    uploadedWidgetIcons = iconIds;
+    return iconIds;
+  } catch (error) {
+    console.warn('[vkBridge] не удалось загрузить картинки виджета', error);
+    return undefined;
+  }
+};
 
 /**
  * Обновляет уже установленный виджет сообщества, не открывая экран установки.
@@ -291,9 +411,11 @@ export const updateCommunityWidget = async (
       return { ok: false, reason: 'error', message: 'Ключ сообщества не получен.' };
     }
 
+    const iconIds = await ensureWidgetIconIds(accessToken);
+
     const body = new URLSearchParams({
       type,
-      code: buildWidgetCode(launch.appId, type, launch.groupId),
+      code: buildWidgetCode(launch.appId, type, iconIds),
       access_token: accessToken,
       v: VK_API_VERSION,
     });
@@ -407,14 +529,33 @@ export const installCommunityWidget = async (
     };
   }
 
+  // Картинки для плиток: VK принимает только `icon_id`, поэтому перед показом
+  // предпросмотра загружаем их в коллекцию сообщества ключом сообщества.
+  let iconIds: Record<string, string> | undefined;
+  if (!hasAllWidgetIcons()) {
+    try {
+      const tokenData = await withTimeout(
+        bridge.send('VKWebAppGetCommunityToken', {
+          app_id: launch.appId,
+          group_id: groupId,
+          scope: 'app_widget',
+        }),
+        DIALOG_TIMEOUT_MS,
+      );
+      if (tokenData.access_token) {
+        iconIds = await ensureWidgetIconIds(tokenData.access_token);
+      }
+    } catch (error) {
+      console.warn('[vkBridge] картинки виджета не загружены', error);
+    }
+  }
+
   try {
     const data = await withTimeout(
       bridge.send('VKWebAppShowCommunityWidgetPreviewBox', {
         group_id: groupId,
         type,
-        // group_id нужен, чтобы подставить фото сообщества (icon_id = club<id>),
-        // если картинки для плиток ещё не загружены в коллекцию сообщества.
-        code: buildWidgetCode(launch.appId, type, groupId),
+        code: buildWidgetCode(launch.appId, type, iconIds),
       }),
       PREVIEW_TIMEOUT_MS,
     );

@@ -78,26 +78,40 @@ const menuItemLink = (appId: number, item: MenuItem): string =>
  */
 const UPLOADED_ICON_IDS = widgetIconIds as Record<string, string>;
 
+/** Все ли картинки виджета уже загружены (по данным `widgetIcons.json`). */
+export const hasAllWidgetIcons = (): boolean =>
+  MENU_ITEMS.every((item) => Boolean(UPLOADED_ICON_IDS[item.id]));
+
+/** Идентификаторы картинок, которые уже лежат в коллекции сообщества. */
+export const getStoredWidgetIconIds = (): Record<string, string> => ({ ...UPLOADED_ICON_IDS });
+
 /**
  * Возвращает функцию «пункт меню → icon_id».
  *
- * VK принимает картинку только как идентификатор:
- * - свои изображения из коллекции сообщества (160×240);
- * - либо `club<group_id>` — главное фото сообщества.
+ * VK принимает картинку только как идентификатор изображения из коллекции
+ * сообщества (160×240). Источник выбирается так:
+ * 1. идентификаторы, загруженные только что из приложения (переданы в `iconIds`);
+ * 2. идентификаторы из `src/data/widgetIcons.json`;
+ * 3. картинок нет — `icon_id` не передаём совсем.
  *
- * Смешивать источники в одном виджете нельзя, поэтому если загружены не все
- * картинки, показываем фото сообщества у всех плиток сразу.
+ * Пустой `icon_id` (например, `club<group_id>`) VK показывает как пустой
+ * квадрат, поэтому такой запасной вариант намеренно не используется.
  */
 const resolveTileIconId = (
-  groupId?: number,
+  iconIds?: Record<string, string>,
 ): ((item: MenuItem) => string | undefined) => {
-  if (MENU_ITEMS.every((item) => UPLOADED_ICON_IDS[item.id])) {
-    return (item) => UPLOADED_ICON_IDS[item.id];
+  const source =
+    iconIds && MENU_ITEMS.every((item) => iconIds[item.id])
+      ? iconIds
+      : MENU_ITEMS.every((item) => UPLOADED_ICON_IDS[item.id])
+        ? UPLOADED_ICON_IDS
+        : undefined;
+
+  if (!source) {
+    return () => undefined;
   }
-  if (groupId) {
-    return () => `club${groupId}`;
-  }
-  return () => undefined;
+
+  return (item) => source[item.id];
 };
 
 /**
@@ -108,7 +122,7 @@ const resolveTileIconId = (
 export const buildCommunityWidget = (
   appId: number,
   type: CommunityWidgetType = DEFAULT_WIDGET_TYPE,
-  groupId?: number,
+  iconIds?: Record<string, string>,
 ): CommunityWidgetData => {
   const footer = {
     more: 'Открыть меню',
@@ -116,7 +130,7 @@ export const buildCommunityWidget = (
   };
 
   if (type === 'tiles') {
-    const iconId = resolveTileIconId(groupId);
+    const iconId = resolveTileIconId(iconIds);
 
     return {
       title: WIDGET_TITLE,
@@ -154,8 +168,8 @@ export const buildCommunityWidget = (
 export const buildWidgetCode = (
   appId: number,
   type: CommunityWidgetType = DEFAULT_WIDGET_TYPE,
-  groupId?: number,
-): string => `return ${JSON.stringify(buildCommunityWidget(appId, type, groupId))};`;
+  iconIds?: Record<string, string>,
+): string => `return ${JSON.stringify(buildCommunityWidget(appId, type, iconIds))};`;
 
 /**
  * Достаёт id раздела из адреса страницы.
