@@ -1,13 +1,49 @@
-import { useState } from 'react';
-import { Panel, PanelHeader } from '@vkontakte/vkui';
+import { useEffect, useState } from 'react';
+import { Panel, PanelHeader, PanelHeaderButton, Snackbar } from '@vkontakte/vkui';
+import { Icon24Add, Icon24Done } from '@vkontakte/icons';
 import { InfoModal } from './components/InfoModal';
 import { Tile } from './components/Tile';
-import { MENU_ITEMS } from './data/menu';
+import { MENU_ITEMS, isModalItem } from './data/menu';
 import type { MenuItem } from './data/menu';
-import { openVkApp } from './vkBridge';
+import { installCommunityWidget, openVkApp } from './vkBridge';
+import { getSectionFromLocation } from './widget';
+
+interface Toast {
+  success: boolean;
+  text: string;
+}
+
+/** id разделов, которые открываются модальными окнами. */
+const MODAL_IDS = new Set(MENU_ITEMS.filter(isModalItem).map((item) => item.id));
 
 export const App = () => {
   const [activeModal, setActiveModal] = useState<string | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const [toast, setToast] = useState<Toast | null>(null);
+
+  // Виджет сообщества ведёт на https://vk.com/app<id>#<раздел> —
+  // при запуске по такой ссылке сразу открываем нужный раздел.
+  useEffect(() => {
+    const openSectionFromLocation = () => {
+      const section = getSectionFromLocation();
+      if (section && MODAL_IDS.has(section)) {
+        setActiveModal(section);
+      }
+    };
+
+    openSectionFromLocation();
+    window.addEventListener('hashchange', openSectionFromLocation);
+    return () => window.removeEventListener('hashchange', openSectionFromLocation);
+  }, []);
+
+  // Уведомление об установке виджета скрываем самостоятельно.
+  useEffect(() => {
+    if (!toast) {
+      return;
+    }
+    const timer = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const handleTileClick = (item: MenuItem) => {
     if (item.kind === 'app') {
@@ -17,9 +53,45 @@ export const App = () => {
     setActiveModal(item.id);
   };
 
+  const handleInstallWidget = async () => {
+    setInstalling(true);
+    const result = await installCommunityWidget('list');
+    setInstalling(false);
+
+    if (result.ok) {
+      setToast({
+        success: true,
+        text: 'Виджет установлен. Проверьте верхнюю часть страницы сообщества.',
+      });
+      return;
+    }
+
+    const text =
+      result.reason === 'denied'
+        ? 'Установка виджета отменена.'
+        : result.reason === 'not-in-vk'
+          ? 'Установить виджет можно только внутри ВКонтакте.'
+          : result.message;
+
+    setToast({ success: false, text });
+  };
+
   return (
     <Panel className="menu-panel">
-      <PanelHeader>► МЕНЮ</PanelHeader>
+      <PanelHeader
+        after={
+          <PanelHeaderButton
+            aria-label="Установить виджет в сообщество"
+            disabled={installing}
+            onClick={() => void handleInstallWidget()}
+          >
+            <Icon24Add />
+            {installing ? 'Установка…' : 'Виджет'}
+          </PanelHeaderButton>
+        }
+      >
+        ► МЕНЮ
+      </PanelHeader>
 
       <div className="tiles">
         {MENU_ITEMS.map((item) => (
@@ -28,6 +100,15 @@ export const App = () => {
       </div>
 
       <InfoModal activeModal={activeModal} onClose={() => setActiveModal(null)} />
+
+      {toast && (
+        <Snackbar
+          onClose={() => setToast(null)}
+          before={toast.success ? <Icon24Done /> : undefined}
+        >
+          {toast.text}
+        </Snackbar>
+      )}
     </Panel>
   );
 };

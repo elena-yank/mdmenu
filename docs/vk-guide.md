@@ -35,6 +35,7 @@ index.html                  # точка входа, <div id="root">
 src/main.tsx                # провайдеры VKUI + инициализация VK + тема
 src/App.tsx                 # экран: PanelHeader + сетка плиток + обработка клика
 src/vkBridge.ts             # весь контакт с VK (единственное место!)
+src/widget.ts               # сборка JSON/VKScript виджета сообщества из пунктов меню
 src/data/menu.ts            # содержимое меню: плитки и текст модальных окон
 src/components/Tile.tsx     # плитка (VKUI Card), доступна с клавиатуры
 src/components/InfoModal.tsx# ModalRoot + ModalPage, рендер блоков контента
@@ -72,6 +73,9 @@ vite.config.ts              # сборка, dev-сервер на 5173
 | `VKWebAppGetConfig` | [`subscribeAppearance()`](src/vkBridge.ts:51) | узнать текущую тему оформления |
 | `VKWebAppUpdateConfig` (событие) | [`subscribeAppearance()`](src/vkBridge.ts:51) | тема поменялась «на лету» |
 | `VKWebAppOpenApp` | [`openVkApp()`](src/vkBridge.ts:78) | открыть другое мини-приложение по `app_id` |
+| `VKWebAppGetLaunchParams` | [`getLaunchParams()`](src/vkBridge.ts) | узнать `vk_app_id`, `vk_group_id` и роль пользователя |
+| `VKWebAppAddToCommunity` | [`installCommunityWidget()`](src/vkBridge.ts) | добавить приложение (плагин) в сообщество |
+| `VKWebAppShowCommunityWidgetPreviewBox` | [`installCommunityWidget()`](src/vkBridge.ts) | показать предпросмотр и установить виджет сообщества |
 
 Все вызовы обёрнуты в `try/catch`: **вне VK (в обычном браузере) bridge отклоняет промисы**,
 и это штатное поведение — приложение просто остаётся в светлой теме и без данных пользователя.
@@ -100,6 +104,45 @@ vite.config.ts              # сборка, dev-сервер на 5173
 2. **Публичный адрес** — `localhost` не подойдёт (для разработки есть туннели, см. § 5).
 3. **Статика** — сборка `dist/` должна открываться как сайт (все пути корректны).
 4. **`VKWebAppInit`** — уже вызывается в проекте.
+
+### 3.1. Виджет сообщества
+
+Виджет — это блок с данными плагина в верхней части страницы сообщества (и на десктопе,
+и в мобильных клиентах). Приложение умеет его устанавливать:
+
+1. `VKWebAppAddToCommunity` — если приложение запущено не из сообщества, VK показывает
+   выбор сообщества и добавляет в него приложение (плагин).
+2. `VKWebAppShowCommunityWidgetPreviewBox` — открывает предпросмотр виджета, из которого
+   администратор устанавливает блок.
+
+Код виджета — VKScript вида `return { ... };`; его собирает
+[`buildWidgetCode()`](src/widget.ts) из пунктов меню. Тип по умолчанию — `list`:
+
+```json
+{
+  "title": "► МЕНЮ",
+  "rows": [{ "title": "Информация", "title_url": "https://vk.com/app<id>#info" }],
+  "more": "Открыть меню",
+  "more_url": "https://vk.com/app<id>"
+}
+```
+
+Строки ведут на `https://vk.com/app<app_id>#<раздел>`; приложение читает hash
+(или `?section=`) при запуске и сразу открывает нужное модальное окно.
+
+Ограничения и требования:
+
+- устанавливать виджет может только администратор сообщества;
+- приложение должно быть **плагином для сообществ**, а в настройках должно быть включено
+  «Запуск приложения из сообщества»;
+- ссылки в виджете — только внутренние (`vk.com`, `vk.me`);
+- данные виджета статичны: для автообновления нужен серверный `appWidgets.update`
+  с ключом сообщества (`app_widget`, получается через `VKWebAppGetCommunityToken`);
+- картинки для типа `tiles` загружаются через `appWidgets.saveAppImage` /
+  `appWidgets.saveGroupImage` и передаются как `icon_id`.
+
+Подробнее: <https://dev.vk.com/ru/api/community-apps-widgets/getting-started> и
+<https://dev.vk.com/ru/reference/objects/app-widget>.
 
 ---
 
@@ -244,7 +287,15 @@ VK требует HTTPS и публичный адрес, поэтому `http:/
 - `VKWebAppGetConfig`: <https://dev.vk.com/ru/bridge/reference/VKWebAppGetConfig>
 - `VKWebAppUpdateConfig`: <https://dev.vk.com/ru/bridge/reference/VKWebAppUpdateConfig>
 - `VKWebAppOpenApp`: <https://dev.vk.com/ru/bridge/reference/VKWebAppOpenApp>
+- `VKWebAppGetLaunchParams`: <https://dev.vk.com/ru/bridge/reference/VKWebAppGetLaunchParams>
+- `VKWebAppAddToCommunity`: <https://dev.vk.com/ru/bridge/reference/VKWebAppAddToCommunity>
+- `VKWebAppShowCommunityWidgetPreviewBox`: <https://dev.vk.com/ru/bridge/reference/VKWebAppShowCommunityWidgetPreviewBox>
 - Пакет на npm: <https://www.npmjs.com/package/@vkontakte/vk-bridge>
+
+**Виджеты сообществ**
+- Интеграция (установка и обновление виджета): <https://dev.vk.com/ru/api/community-apps-widgets/getting-started>
+- Типы виджетов и их JSON: <https://dev.vk.com/ru/reference/objects/app-widget>
+- Метод `appWidgets.update`: <https://dev.vk.com/ru/method/appWidgets.update>
 
 **UI и деплой**
 - VKUI (компоненты, темы, гайды): <https://vkui.io/>
@@ -265,4 +316,6 @@ VK требует HTTPS и публичный адрес, поэтому `http:/
 - [ ] `VKWebAppInit` вызывается при старте (уже есть).
 - [ ] Проверено на десктопе и в мобильном VK.
 - [ ] Плитка-ссылка ведёт на существующее мини-приложение (`appId` верный).
+- [ ] Приложение настроено как плагин для сообществ и включён «Запуск приложения из сообщества».
+- [ ] Кнопка «Виджет» устанавливает блок в сообщество и он виден в верхней части страницы.
 - [ ] Приложение отправлено на модерацию.
