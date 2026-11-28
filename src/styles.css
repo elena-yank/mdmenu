@@ -59,18 +59,34 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 28px 8px 16px;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 100%);
+  padding: 44px 4px 11px;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.88) 0%,
+    rgba(0, 0, 0, 0.55) 38%,
+    rgba(0, 0, 0, 0) 100%
+  );
   pointer-events: none;
 }
 
-.tile__title {
+/*
+ * Размер подписи привязан к ширине экрана: колонка плитки — это примерно
+ * 20vw минус отступы, поэтому 1.6vw гарантирует, что самая длинная подпись
+ * («ПОЛУЧИТЬ ПАЛОЧКУ») помещается в одну строку на любой ширине.
+ * Ограничение сверху — чтобы на больших мониторах текст не разрастался.
+ * `.tile` в селекторе — чтобы перебить размер шрифта VKUI-компонента Title.
+ */
+.tile .tile__title {
   color: #ffffff;
-  font-size: clamp(12px, 1.3vw, 18px);
+  font-size: min(1.6vw, 18px);
+  font-weight: 600;
   line-height: 1.2;
+  letter-spacing: 0.03em;
   text-align: center;
+  text-transform: uppercase;
+  hyphens: none;
+  white-space: nowrap;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
-  overflow-wrap: anywhere;
 }
 
 /* ---------- Контент модального окна ---------- */

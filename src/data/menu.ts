@@ -1,8 +1,8 @@
-import aboutImage from '../assets/about.svg';
-import casesImage from '../assets/cases.svg';
-import servicesImage from '../assets/services.svg';
-import teamImage from '../assets/team.svg';
-import reviewsImage from '../assets/reviews.svg';
+import infoImage from '../assets/info.png';
+import hatImage from '../assets/hat.png';
+import wandImage from '../assets/wand.png';
+import adminImage from '../assets/admin.png';
+import quibblerImage from '../assets/quibbler.png';
 
 export type ModalBlock =
   | { type: 'lead'; value: string }
@@ -59,8 +59,8 @@ export const MENU_ITEMS: MenuItem[] = [
     kind: 'modal',
     id: 'info',
     title: 'Информация',
-    image: aboutImage,
-    accent: '#4C8DFF',
+    image: infoImage,
+    accent: '#10151B',
     widgetDescr: 'Кто мы и чем занимаемся',
     modalTitle: 'Информация',
     blocks: [{ type: 'text', value: 'привет мир' }],
@@ -69,8 +69,8 @@ export const MENU_ITEMS: MenuItem[] = [
     kind: 'modal',
     id: 'distribution',
     title: 'Распределение',
-    image: casesImage,
-    accent: '#28C76F',
+    image: hatImage,
+    accent: '#2D3343',
     widgetDescr: 'Как проходит распределение',
     modalTitle: 'Распределение',
     blocks: [{ type: 'text', value: 'привет мир' }],
@@ -79,8 +79,8 @@ export const MENU_ITEMS: MenuItem[] = [
     kind: 'app',
     id: 'stick',
     title: 'Получить палочку',
-    image: servicesImage,
-    accent: '#FF9A3D',
+    image: wandImage,
+    accent: '#262322',
     widgetDescr: 'Открыть мини-приложение',
     appId: 54660044,
     url: 'https://vk.ru/app54660044',
@@ -89,8 +89,8 @@ export const MENU_ITEMS: MenuItem[] = [
     kind: 'modal',
     id: 'administration',
     title: 'Администрация',
-    image: teamImage,
-    accent: '#7B5CFF',
+    image: adminImage,
+    accent: '#27253A',
     widgetDescr: 'Состав администрации',
     modalTitle: 'Администрация',
     blocks: [{ type: 'text', value: 'привет мир' }],
@@ -99,8 +99,8 @@ export const MENU_ITEMS: MenuItem[] = [
     kind: 'modal',
     id: 'pridira',
     title: 'Придира',
-    image: reviewsImage,
-    accent: '#FF6FA5',
+    image: quibblerImage,
+    accent: '#591919',
     widgetDescr: 'Отзывы и проверки',
     modalTitle: 'Придира',
     blocks: [{ type: 'text', value: 'привет мир' }],

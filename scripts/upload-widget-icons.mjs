@@ -47,13 +47,15 @@ const SCALE = 3;
  * Пункты меню и их иллюстрации.
  * `id` должен совпадать с `id` плитки в `src/data/menu.ts`,
  * `accent` — с её полем `accent` (цвет фона под иллюстрацией).
+ * `fit: 'cover'` — для иллюстраций «во весь кадр» (фон заливает всю карточку),
+ * `contain` (по умолчанию) — картинка вписывается в карточку с полями цвета `accent`.
  */
 const ICONS = [
-  { id: 'info', file: 'about.svg', accent: '#4C8DFF' },
-  { id: 'distribution', file: 'cases.svg', accent: '#28C76F' },
-  { id: 'stick', file: 'services.svg', accent: '#FF9A3D' },
-  { id: 'administration', file: 'team.svg', accent: '#7B5CFF' },
-  { id: 'pridira', file: 'reviews.svg', accent: '#FF6FA5' },
+  { id: 'info', file: 'info.png', accent: '#10151B', fit: 'cover' },
+  { id: 'distribution', file: 'hat.png', accent: '#2D3343', fit: 'cover' },
+  { id: 'stick', file: 'wand.png', accent: '#262322', fit: 'cover' },
+  { id: 'administration', file: 'admin.png', accent: '#27253A', fit: 'cover' },
+  { id: 'pridira', file: 'quibbler.png', accent: '#591919', fit: 'cover' },
 ];
 
 const token = process.env.VK_GROUP_TOKEN?.trim();
@@ -95,12 +97,12 @@ const callApi = async (method, params) => {
  * Рисует SVG в PNG нужного размера: иллюстрация вписывается в карточку
  * 480×720, свободное место заливается цветом плитки.
  */
-const renderIcon = async ({ file, accent }) => {
+const renderIcon = async ({ file, accent, fit = 'contain' }) => {
   const svg = await readFile(path.join(ROOT, 'src', 'assets', file));
 
   return sharp(svg, { density: 300 })
     .resize(TILE_WIDTH * SCALE, TILE_HEIGHT * SCALE, {
-      fit: 'contain',
+      fit,
       background: accent,
     })
     .png()
