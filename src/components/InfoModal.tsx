@@ -80,6 +80,32 @@ const renderBlocks = (blocks: ModalBlock[]) => (
               ))}
             </div>
           );
+        case 'iframe':
+          return (
+            <div key={index} className="modal-embed">
+              <iframe
+                className="modal-embed__frame"
+                src={block.src}
+                title={block.title ?? 'Встроенное приложение'}
+                allow="clipboard-write; autoplay; camera; microphone; geolocation; fullscreen; payment"
+                loading="lazy"
+              />
+              {block.fallbackUrl && (
+                <Text className="modal-embed__fallback">
+                  Если окно не загрузилось,{' '}
+                  <a
+                    className="modal-embed__link"
+                    href={block.fallbackUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    откройте приложение в VK
+                  </a>
+                  .
+                </Text>
+              )}
+            </div>
+          );
         default:
           return null;
       }
@@ -92,31 +118,43 @@ const renderBlocks = (blocks: ModalBlock[]) => (
  */
 export const InfoModal = ({ activeModal, onClose }: InfoModalProps) => (
   <ModalRoot activeModal={activeModal} onClose={onClose}>
-    {MENU_ITEMS.filter(isModalItem).map((item) => (
-      <ModalPage
-        key={item.id}
-        id={item.id}
-        onClose={onClose}
-        header={
-          <ModalPageHeader
-            after={
-              <PanelHeaderButton onClick={onClose} aria-label="Закрыть">
-                <Icon24Dismiss />
-              </PanelHeaderButton>
-            }
-          >
-            {item.modalTitle}
-          </ModalPageHeader>
-        }
-      >
-        <Div>{renderBlocks(item.blocks)}</Div>
-        <Div>
-          <Button size="l" mode="secondary" stretched onClick={onClose}>
-            Закрыть
-          </Button>
-        </Div>
-        <Spacing size={8} />
-      </ModalPage>
-    ))}
+    {MENU_ITEMS.filter(isModalItem).map((item) => {
+      // Модалка со встроенным приложением занимает максимум высоты,
+      // а нижнюю кнопку «Закрыть» заменяет крестик в шапке.
+      const hasEmbed = item.blocks.some((block) => block.type === 'iframe');
+
+      return (
+        <ModalPage
+          key={item.id}
+          id={item.id}
+          size={hasEmbed ? 'l' : undefined}
+          className={hasEmbed ? 'modal-page--embed' : undefined}
+          onClose={onClose}
+          header={
+            <ModalPageHeader
+              after={
+                <PanelHeaderButton onClick={onClose} aria-label="Закрыть">
+                  <Icon24Dismiss />
+                </PanelHeaderButton>
+              }
+            >
+              {item.modalTitle}
+            </ModalPageHeader>
+          }
+        >
+          <Div className={hasEmbed ? 'modal-embed-body' : undefined}>
+            {renderBlocks(item.blocks)}
+          </Div>
+          {!hasEmbed && (
+            <Div>
+              <Button size="l" mode="secondary" stretched onClick={onClose}>
+                Закрыть
+              </Button>
+            </Div>
+          )}
+          <Spacing size={8} />
+        </ModalPage>
+      );
+    })}
   </ModalRoot>
 );

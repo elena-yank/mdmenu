@@ -18,6 +18,17 @@ export type ModalBlock =
   | {
       type: 'contacts';
       items: { label: string; value: string; href?: string }[];
+    }
+  | {
+      /**
+       * Встроенное мини-приложение VK.
+       * VK может запретить встраивание (X-Frame-Options), поэтому
+       * `fallbackUrl` показывается как запасная ссылка.
+       */
+      type: 'iframe';
+      src: string;
+      title?: string;
+      fallbackUrl?: string;
     };
 
 interface MenuItemBase {
@@ -82,14 +93,21 @@ export const MENU_ITEMS: MenuItem[] = [
     blocks: [{ type: 'text', value: 'привет мир' }],
   },
   {
-    kind: 'app',
+    kind: 'modal',
     id: 'stick',
     title: 'Получить палочку',
     image: wandImage,
     widgetImage: wandWidgetImage,
     accent: '#262322',
-    appId: 54660044,
-    url: 'https://vk.ru/app54660044',
+    modalTitle: 'Получить палочку',
+    blocks: [
+      {
+        type: 'iframe',
+        src: 'https://vk.com/app54660044',
+        title: 'Получить палочку',
+        fallbackUrl: 'https://vk.com/app54660044',
+      },
+    ],
   },
   {
     kind: 'modal',
