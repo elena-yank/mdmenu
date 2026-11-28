@@ -5,7 +5,7 @@ import { InfoModal } from './components/InfoModal';
 import { Tile } from './components/Tile';
 import { MENU_ITEMS, isModalItem } from './data/menu';
 import type { MenuItem } from './data/menu';
-import { installCommunityWidget, openVkApp } from './vkBridge';
+import { installCommunityWidget, openVkApp, updateCommunityWidget } from './vkBridge';
 import { DEFAULT_WIDGET_TYPE, getSectionFromLocation } from './widget';
 
 interface Toast {
@@ -57,6 +57,20 @@ export const App = () => {
     setInstalling(true);
 
     try {
+      // Сначала пробуем обновить уже установленный виджет: VK хранит его `code`
+      // с момента установки и сам по себе его не меняет, поэтому после правок
+      // в сообществе остаётся старый блок (например, список вместо плиток).
+      const updated = await updateCommunityWidget(DEFAULT_WIDGET_TYPE);
+
+      if (updated.ok) {
+        setToast({
+          success: true,
+          text: 'Виджет обновлён: плитки с картинками. Если в сообществе всё ещё список — обновите страницу.',
+        });
+        return;
+      }
+
+      // Виджет ещё не установлен или обновить не разрешили — открываем установку.
       const result = await installCommunityWidget(DEFAULT_WIDGET_TYPE);
 
       if (result.ok) {

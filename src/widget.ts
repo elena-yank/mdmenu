@@ -121,9 +121,10 @@ export const buildCommunityWidget = (
     return {
       title: WIDGET_TITLE,
       tiles: MENU_ITEMS.map((item) => {
+        // VK требует, чтобы `descr` был либо у всех плиток, либо ни у одной.
+        // Показываем только названия пунктов — без подписей.
         const tile: WidgetTile = {
           title: item.title,
-          descr: item.widgetDescr,
           url: menuItemLink(appId, item),
         };
         const icon = iconId(item);

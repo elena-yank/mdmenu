@@ -235,6 +235,106 @@ export type CommunityWidgetInstallResult =
   | { ok: true; groupId: number }
   | { ok: false; reason: 'not-in-vk' | 'denied' | 'error'; message: string };
 
+export type CommunityWidgetUpdateResult =
+  | { ok: true; groupId: number }
+  | { ok: false; reason: 'not-in-vk' | 'no-group' | 'denied' | 'error'; message: string };
+
+/** Адрес и версия VK API для серверных методов, вызываемых из клиента. */
+const VK_API_URL = 'https://api.vk.com/method';
+const VK_API_VERSION = '5.199';
+
+/**
+ * Обновляет уже установленный виджет сообщества, не открывая экран установки.
+ *
+ * VK хранит `code` виджета с момента установки, поэтому изменения в приложении
+ * сами по себе не попадают в сообщество. Метод `appWidgets.update` заменяет
+ * `type` и `code` установленного блока.
+ *
+ * Нужен ключ сообщества с правом `app_widget` — его выдаёт администратору
+ * `VKWebAppGetCommunityToken`.
+ *
+ * @see https://dev.vk.com/ru/method/appWidgets.update
+ */
+export const updateCommunityWidget = async (
+  type: CommunityWidgetType = DEFAULT_WIDGET_TYPE,
+): Promise<CommunityWidgetUpdateResult> => {
+  const launch = await getLaunchParams();
+
+  if (!launch.appId) {
+    return {
+      ok: false,
+      reason: 'not-in-vk',
+      message: 'Обновить виджет можно только внутри ВКонтакте.',
+    };
+  }
+
+  if (!launch.groupId) {
+    return {
+      ok: false,
+      reason: 'no-group',
+      message: 'Приложение открыто не из сообщества.',
+    };
+  }
+
+  try {
+    const tokenData = await withTimeout(
+      bridge.send('VKWebAppGetCommunityToken', {
+        app_id: launch.appId,
+        group_id: launch.groupId,
+        scope: 'app_widget',
+      }),
+      DIALOG_TIMEOUT_MS,
+    );
+
+    const accessToken = tokenData.access_token;
+    if (!accessToken) {
+      return { ok: false, reason: 'error', message: 'Ключ сообщества не получен.' };
+    }
+
+    const body = new URLSearchParams({
+      type,
+      code: buildWidgetCode(launch.appId, type, launch.groupId),
+      access_token: accessToken,
+      v: VK_API_VERSION,
+    });
+
+    const response = await fetch(`${VK_API_URL}/appWidgets.update`, {
+      method: 'POST',
+      body,
+    });
+    const payload = (await response.json()) as {
+      response?: number;
+      error?: { error_msg?: string; error_code?: number };
+    };
+
+    if (payload.error) {
+      const reason = payload.error.error_msg ?? '';
+      return {
+        ok: false,
+        reason: /access|denied|permission/i.test(reason) ? 'denied' : 'error',
+        message: reason || 'Не удалось обновить виджет.',
+      };
+    }
+
+    return { ok: true, groupId: launch.groupId };
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      return {
+        ok: false,
+        reason: 'error',
+        message: 'VK не ответил на запрос ключа сообщества. Попробуйте переустановить виджет.',
+      };
+    }
+
+    const reason = getErrorReason(error);
+    return {
+      ok: false,
+      reason: /denied/i.test(reason) ? 'denied' : 'error',
+      message: reason || 'Не удалось обновить виджет.',
+    };
+  }
+};
+
 /**
  * Устанавливает виджет сообщества (блок в верхней части страницы сообщества).
  *

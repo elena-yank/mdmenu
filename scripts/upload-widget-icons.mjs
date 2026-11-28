@@ -51,11 +51,11 @@ const SCALE = 3;
  * `contain` (по умолчанию) — картинка вписывается в карточку с полями цвета `accent`.
  */
 const ICONS = [
-  { id: 'info', file: 'info.png', accent: '#10151B', fit: 'cover' },
-  { id: 'distribution', file: 'hat.png', accent: '#2D3343', fit: 'cover' },
-  { id: 'stick', file: 'wand.png', accent: '#262322', fit: 'cover' },
-  { id: 'administration', file: 'admin.png', accent: '#27253A', fit: 'cover' },
-  { id: 'pridira', file: 'quibbler.png', accent: '#591919', fit: 'cover' },
+  { id: 'info', file: 'info1.png', accent: '#10151B', fit: 'cover' },
+  { id: 'distribution', file: 'hat1.png', accent: '#20232B', fit: 'cover' },
+  { id: 'stick', file: 'wand1.png', accent: '#1D1C1B', fit: 'cover' },
+  { id: 'administration', file: 'admin1.png', accent: '#242237', fit: 'cover' },
+  { id: 'pridira', file: 'quibbler1.png', accent: '#571A19', fit: 'cover' },
 ];
 
 const token = process.env.VK_GROUP_TOKEN?.trim();

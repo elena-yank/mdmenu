@@ -22,11 +22,6 @@ interface MenuItemBase {
   image: string;
   /** Цвет-заглушка, пока грузится изображение */
   accent: string;
-  /**
-   * Короткое описание для плитки виджета сообщества (до 50 символов).
-   * VK требует, чтобы `descr` был либо у всех плиток, либо ни у одной.
-   */
-  widgetDescr: string;
 }
 
 /** Плитка, открывающая диалоговое окно */
@@ -61,7 +56,6 @@ export const MENU_ITEMS: MenuItem[] = [
     title: 'Информация',
     image: infoImage,
     accent: '#10151B',
-    widgetDescr: 'Кто мы и чем занимаемся',
     modalTitle: 'Информация',
     blocks: [{ type: 'text', value: 'привет мир' }],
   },
@@ -71,7 +65,6 @@ export const MENU_ITEMS: MenuItem[] = [
     title: 'Распределение',
     image: hatImage,
     accent: '#2D3343',
-    widgetDescr: 'Как проходит распределение',
     modalTitle: 'Распределение',
     blocks: [{ type: 'text', value: 'привет мир' }],
   },
@@ -81,7 +74,6 @@ export const MENU_ITEMS: MenuItem[] = [
     title: 'Получить палочку',
     image: wandImage,
     accent: '#262322',
-    widgetDescr: 'Открыть мини-приложение',
     appId: 54660044,
     url: 'https://vk.ru/app54660044',
   },
@@ -91,7 +83,6 @@ export const MENU_ITEMS: MenuItem[] = [
     title: 'Администрация',
     image: adminImage,
     accent: '#27253A',
-    widgetDescr: 'Состав администрации',
     modalTitle: 'Администрация',
     blocks: [{ type: 'text', value: 'привет мир' }],
   },
@@ -101,7 +92,6 @@ export const MENU_ITEMS: MenuItem[] = [
     title: 'Придира',
     image: quibblerImage,
     accent: '#591919',
-    widgetDescr: 'Отзывы и проверки',
     modalTitle: 'Придира',
     blocks: [{ type: 'text', value: 'привет мир' }],
   },
