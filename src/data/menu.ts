@@ -102,8 +102,11 @@ export const MENU_ITEMS: MenuItem[] = [
     modalTitle: 'Получить палочку',
     blocks: [
       {
+        // Прямой адрес самого мини-приложения. Из ссылки запуска удалены
+        // персональные и сессионные параметры (vk_user_id, sign, vk_ts,
+        // vk_is_app_user, vk_is_favorite и т.п.) — в коде их хранить нельзя.
         type: 'iframe',
-        src: 'https://vk.com/app54660044',
+        src: 'https://ollivanders.aurorhq.ru/?vk_app_id=54660044&vk_language=ru&vk_platform=desktop_web&vk_ref=left_nav',
         title: 'Получить палочку',
         fallbackUrl: 'https://vk.com/app54660044',
       },
