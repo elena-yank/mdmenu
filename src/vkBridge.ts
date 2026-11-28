@@ -119,21 +119,30 @@ const readLaunchParams = (params: Record<string, unknown>): LaunchParams => ({
   ref: typeof params.vk_ref === 'string' ? params.vk_ref : null,
 });
 
+const readLaunchParamsFromUrl = (): LaunchParams => {
+  try {
+    const params = parseURLSearchParamsForGetLaunchParams(window.location.search);
+    return readLaunchParams(params as Record<string, unknown>);
+  } catch {
+    return EMPTY_LAUNCH_PARAMS;
+  }
+};
+
 /**
  * Возвращает параметры запуска мини-приложения.
  * Внутри VK — через bridge, вне VK — из query-строки адреса (там их нет, вернутся null).
  */
 export const getLaunchParams = async (): Promise<LaunchParams> => {
+  // Вне VK bridge не отвечает на запросы — не ждём его вхолостую.
+  if (!bridge.isEmbedded()) {
+    return readLaunchParamsFromUrl();
+  }
+
   try {
     const params = await bridge.send('VKWebAppGetLaunchParams');
     return readLaunchParams(params as unknown as Record<string, unknown>);
   } catch {
-    try {
-      const params = parseURLSearchParamsForGetLaunchParams(window.location.search);
-      return readLaunchParams(params as Record<string, unknown>);
-    } catch {
-      return EMPTY_LAUNCH_PARAMS;
-    }
+    return readLaunchParamsFromUrl();
   }
 };
 

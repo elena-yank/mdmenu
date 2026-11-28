@@ -86,7 +86,7 @@ export const App = () => {
             onClick={() => void handleInstallWidget()}
           >
             <Icon24Add />
-            {installing ? 'Установка…' : 'Виджет'}
+            {installing ? '…' : 'Виджет'}
           </PanelHeaderButton>
         }
       >
