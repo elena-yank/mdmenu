@@ -1,5 +1,6 @@
 import { MENU_ITEMS } from './data/menu';
 import type { MenuItem } from './data/menu';
+import widgetIconIds from './data/widgetIcons.json';
 
 /**
  * Типы виджетов сообщества, которые умеет собирать приложение.
@@ -11,6 +12,13 @@ import type { MenuItem } from './data/menu';
  */
 export type CommunityWidgetType = 'list' | 'compact_list' | 'tiles';
 
+/**
+ * Тип виджета по умолчанию — плитки с картинками.
+ * Именно `tiles` визуально ближе всего к сетке плиток внутри приложения:
+ * VK раскладывает карточки сам, а не выводит строки-ссылки.
+ */
+export const DEFAULT_WIDGET_TYPE: CommunityWidgetType = 'tiles';
+
 /** Строка виджета-списка (`list` / `compact_list`). */
 export interface WidgetListRow {
   title: string;
@@ -21,6 +29,8 @@ export interface WidgetListRow {
 export interface WidgetTile {
   title: string;
   descr?: string;
+  /** Идентификатор картинки 160×240 (загружается в коллекцию сообщества). */
+  icon_id?: string;
   url?: string;
 }
 
@@ -55,12 +65,40 @@ export const buildAppLink = (appId: number, sectionId?: string): string => {
 };
 
 /**
- * Куда ведёт строка виджета:
+ * Куда ведёт плитка:
  * - плитка-приложение открывает своё мини-приложение;
  * - остальные плитки открывают наш раздел через hash (`#info`, `#team` и т.д.).
  */
 const menuItemLink = (appId: number, item: MenuItem): string =>
   item.kind === 'app' ? item.url : buildAppLink(appId, item.id);
+
+/**
+ * Картинки, загруженные в коллекцию сообщества
+ * (см. `scripts/upload-widget-icons.mjs`). Файл генерируется скриптом.
+ */
+const UPLOADED_ICON_IDS = widgetIconIds as Record<string, string>;
+
+/**
+ * Возвращает функцию «пункт меню → icon_id».
+ *
+ * VK принимает картинку только как идентификатор:
+ * - свои изображения из коллекции сообщества (160×240);
+ * - либо `club<group_id>` — главное фото сообщества.
+ *
+ * Смешивать источники в одном виджете нельзя, поэтому если загружены не все
+ * картинки, показываем фото сообщества у всех плиток сразу.
+ */
+const resolveTileIconId = (
+  groupId?: number,
+): ((item: MenuItem) => string | undefined) => {
+  if (MENU_ITEMS.every((item) => UPLOADED_ICON_IDS[item.id])) {
+    return (item) => UPLOADED_ICON_IDS[item.id];
+  }
+  if (groupId) {
+    return () => `club${groupId}`;
+  }
+  return () => undefined;
+};
 
 /**
  * Собирает JSON виджета из пунктов меню.
@@ -69,7 +107,8 @@ const menuItemLink = (appId: number, item: MenuItem): string =>
  */
 export const buildCommunityWidget = (
   appId: number,
-  type: CommunityWidgetType = 'list',
+  type: CommunityWidgetType = DEFAULT_WIDGET_TYPE,
+  groupId?: number,
 ): CommunityWidgetData => {
   const footer = {
     more: 'Открыть меню',
@@ -77,12 +116,22 @@ export const buildCommunityWidget = (
   };
 
   if (type === 'tiles') {
+    const iconId = resolveTileIconId(groupId);
+
     return {
       title: WIDGET_TITLE,
-      tiles: MENU_ITEMS.map((item) => ({
-        title: item.title,
-        url: menuItemLink(appId, item),
-      })),
+      tiles: MENU_ITEMS.map((item) => {
+        const tile: WidgetTile = {
+          title: item.title,
+          descr: item.widgetDescr,
+          url: menuItemLink(appId, item),
+        };
+        const icon = iconId(item);
+        if (icon) {
+          tile.icon_id = icon;
+        }
+        return tile;
+      }),
       ...footer,
     };
   }
@@ -103,8 +152,9 @@ export const buildCommunityWidget = (
  */
 export const buildWidgetCode = (
   appId: number,
-  type: CommunityWidgetType = 'list',
-): string => `return ${JSON.stringify(buildCommunityWidget(appId, type))};`;
+  type: CommunityWidgetType = DEFAULT_WIDGET_TYPE,
+  groupId?: number,
+): string => `return ${JSON.stringify(buildCommunityWidget(appId, type, groupId))};`;
 
 /**
  * Достаёт id раздела из адреса страницы.

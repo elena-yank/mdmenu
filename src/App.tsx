@@ -6,7 +6,7 @@ import { Tile } from './components/Tile';
 import { MENU_ITEMS, isModalItem } from './data/menu';
 import type { MenuItem } from './data/menu';
 import { installCommunityWidget, openVkApp } from './vkBridge';
-import { getSectionFromLocation } from './widget';
+import { DEFAULT_WIDGET_TYPE, getSectionFromLocation } from './widget';
 
 interface Toast {
   success: boolean;
@@ -55,25 +55,31 @@ export const App = () => {
 
   const handleInstallWidget = async () => {
     setInstalling(true);
-    const result = await installCommunityWidget('list');
-    setInstalling(false);
 
-    if (result.ok) {
-      setToast({
-        success: true,
-        text: 'Виджет установлен. Проверьте верхнюю часть страницы сообщества.',
-      });
-      return;
+    try {
+      const result = await installCommunityWidget(DEFAULT_WIDGET_TYPE);
+
+      if (result.ok) {
+        setToast({
+          success: true,
+          text: 'Виджет установлен. Проверьте верхнюю часть страницы сообщества.',
+        });
+        return;
+      }
+
+      const text =
+        result.reason === 'denied'
+          ? 'Установка виджета отменена.'
+          : result.reason === 'not-in-vk'
+            ? 'Установить виджет можно только внутри ВКонтакте.'
+            : result.message;
+
+      setToast({ success: false, text });
+    } catch {
+      setToast({ success: false, text: 'Не удалось установить виджет. Попробуйте ещё раз.' });
+    } finally {
+      setInstalling(false);
     }
-
-    const text =
-      result.reason === 'denied'
-        ? 'Установка виджета отменена.'
-        : result.reason === 'not-in-vk'
-          ? 'Установить виджет можно только внутри ВКонтакте.'
-          : result.message;
-
-    setToast({ success: false, text });
   };
 
   return (

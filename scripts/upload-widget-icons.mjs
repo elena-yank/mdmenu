@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+/**
+ * Загружает картинки плиток в коллекцию изображений сообщества
+ * и записывает их идентификаторы в `src/data/widgetIcons.json`.
+ *
+ * Зачем: виджет сообщества VK принимает картинку только как `icon_id` —
+ * идентификатор изображения 160×240 px из коллекции (загружать нужно
+ * в тройном размере, 480×720 px). URL и SVG VK не принимает.
+ *
+ * Запуск (нужен ключ сообщества с правом `app_widget`):
+ *
+ *   PowerShell:
+ *     $env:VK_GROUP_TOKEN="vk1.a...."; npm run widget:icons
+ *   cmd.exe:
+ *     set VK_GROUP_TOKEN=vk1.a.... && npm run widget:icons
+ *   bash:
+ *     VK_GROUP_TOKEN=vk1.a.... npm run widget:icons
+ *
+ * Ключ сообщества можно получить в настройках сообщества:
+ * «Управление» → «Работа с API» → «Ключи доступа» → создать ключ с правом
+ * «Управление виджетами сообщества» (app_widget).
+ *
+ * После загрузки пересоберите приложение (`npm run build`) и переустановите
+ * виджет в сообществе — VK не обновляет `code` существующего виджета сам.
+ *
+ * @see https://dev.vk.com/ru/api/community-apps-widgets/getting-started
+ */
+
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ICONS_OUTPUT = path.join(ROOT, 'src', 'data', 'widgetIcons.json');
+
+const API_URL = 'https://api.vk.com/method';
+const API_VERSION = '5.199';
+
+/** Итоговый размер картинки в виджете. */
+const TILE_WIDTH = 160;
+const TILE_HEIGHT = 240;
+/** VK требует загружать изображение в тройном размере. */
+const SCALE = 3;
+
+/**
+ * Пункты меню и их иллюстрации.
+ * `id` должен совпадать с `id` плитки в `src/data/menu.ts`,
+ * `accent` — с её полем `accent` (цвет фона под иллюстрацией).
+ */
+const ICONS = [
+  { id: 'info', file: 'about.svg', accent: '#4C8DFF' },
+  { id: 'distribution', file: 'cases.svg', accent: '#28C76F' },
+  { id: 'stick', file: 'services.svg', accent: '#FF9A3D' },
+  { id: 'administration', file: 'team.svg', accent: '#7B5CFF' },
+  { id: 'pridira', file: 'reviews.svg', accent: '#FF6FA5' },
+];
+
+const token = process.env.VK_GROUP_TOKEN?.trim();
+
+if (!token) {
+  console.error(
+    [
+      'Не задан ключ доступа сообщества.',
+      '',
+      'Укажите его в переменной окружения VK_GROUP_TOKEN:',
+      '  PowerShell:  $env:VK_GROUP_TOKEN="vk1.a...."; npm run widget:icons',
+      '  cmd.exe:     set VK_GROUP_TOKEN=vk1.a.... && npm run widget:icons',
+      '  bash:        VK_GROUP_TOKEN=vk1.a.... npm run widget:icons',
+    ].join('\n'),
+  );
+  process.exit(1);
+}
+
+/** Вызов метода VK API ключом сообщества. */
+const callApi = async (method, params) => {
+  const body = new URLSearchParams({
+    ...params,
+    access_token: token,
+    v: API_VERSION,
+  });
+
+  const response = await fetch(`${API_URL}/${method}`, { method: 'POST', body });
+  const payload = await response.json();
+
+  if (payload.error) {
+    const { error_code: code, error_msg: message } = payload.error;
+    throw new Error(`${method}: ${message} (код ${code})`);
+  }
+
+  return payload.response;
+};
+
+/**
+ * Рисует SVG в PNG нужного размера: иллюстрация вписывается в карточку
+ * 480×720, свободное место заливается цветом плитки.
+ */
+const renderIcon = async ({ file, accent }) => {
+  const svg = await readFile(path.join(ROOT, 'src', 'assets', file));
+
+  return sharp(svg, { density: 300 })
+    .resize(TILE_WIDTH * SCALE, TILE_HEIGHT * SCALE, {
+      fit: 'contain',
+      background: accent,
+    })
+    .png()
+    .toBuffer();
+};
+
+/** Загружает PNG на сервер VK и сохраняет его в коллекцию сообщества. */
+const uploadIcon = async (png, fileName) => {
+  const { upload_url: uploadUrl } = await callApi(
+    'appWidgets.getGroupImageUploadServer',
+    { image_type: `${TILE_WIDTH}x${TILE_HEIGHT}` },
+  );
+
+  const form = new FormData();
+  form.append('file', new Blob([png], { type: 'image/png' }), fileName);
+
+  const uploadResponse = await fetch(uploadUrl, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  const uploadText = await uploadResponse.text();
+
+  let uploadResult;
+  try {
+    uploadResult = JSON.parse(uploadText);
+  } catch {
+    throw new Error(`Сервер загрузки вернул не JSON: ${uploadText.slice(0, 200)}`);
+  }
+
+  if (!uploadResponse.ok) {
+    throw new Error(`Загрузка не удалась: ${uploadText.slice(0, 200)}`);
+  }
+
+  const saved = await callApi('appWidgets.saveGroupImage', {
+    image: Buffer.from(JSON.stringify(uploadResult)).toString('base64'),
+  });
+
+  return saved.id;
+};
+
+const main = async () => {
+  const iconIds = {};
+
+  for (const icon of ICONS) {
+    process.stdout.write(`→ ${icon.id} (${icon.file})… `);
+
+    try {
+      const png = await renderIcon(icon);
+      iconIds[icon.id] = await uploadIcon(png, `${icon.id}.png`);
+      console.log(iconIds[icon.id]);
+    } catch (error) {
+      console.log('ошибка');
+      throw error;
+    }
+  }
+
+  await writeFile(ICONS_OUTPUT, `${JSON.stringify(iconIds, null, 2)}\n`, 'utf8');
+
+  console.log(`\nГотово. Идентификаторы записаны в ${path.relative(ROOT, ICONS_OUTPUT)}:`);
+  console.log(JSON.stringify(iconIds, null, 2));
+  console.log('\nДальше: npm run build → переустановить виджет в сообществе.');
+};
+
+main().catch((error) => {
+  console.error(`\n${error.message}`);
+  process.exit(1);
+});

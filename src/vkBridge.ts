@@ -1,5 +1,5 @@
 import bridge, { parseURLSearchParamsForGetLaunchParams } from '@vkontakte/vk-bridge';
-import { buildWidgetCode } from './widget';
+import { DEFAULT_WIDGET_TYPE, buildWidgetCode } from './widget';
 import type { CommunityWidgetType } from './widget';
 
 export type Appearance = 'light' | 'dark';
@@ -128,21 +128,75 @@ const readLaunchParamsFromUrl = (): LaunchParams => {
   }
 };
 
+/** Сколько ждём быстрый ответ bridge (проверка поддержки, параметры запуска). */
+const QUICK_TIMEOUT_MS = 2000;
+/** Сколько ждём, пока пользователь выберет сообщество в диалоге VK. */
+const DIALOG_TIMEOUT_MS = 25000;
+/** Предпросмотр виджета должен открыться почти сразу. */
+const PREVIEW_TIMEOUT_MS = 10000;
+
+class BridgeTimeoutError extends Error {
+  constructor() {
+    super('VK Bridge timeout');
+    this.name = 'BridgeTimeoutError';
+  }
+}
+
+const isTimeoutError = (error: unknown): boolean => error instanceof BridgeTimeoutError;
+
+/**
+ * VK Bridge может не ответить вовсе (метод не поддерживается клиентом или
+ * приложение настроено не как плагин сообщества). Ограничиваем ожидание,
+ * чтобы интерфейс не «зависал» в состоянии загрузки.
+ */
+const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new BridgeTimeoutError()), ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+
+const isMethodSupported = async (
+  method: 'VKWebAppAddToCommunity' | 'VKWebAppShowCommunityWidgetPreviewBox',
+): Promise<boolean> => {
+  try {
+    return await withTimeout(bridge.supportsAsync(method), QUICK_TIMEOUT_MS);
+  } catch {
+    // Проверка недоступна — пробуем вызвать метод напрямую.
+    return true;
+  }
+};
+
 /**
  * Возвращает параметры запуска мини-приложения.
  * Внутри VK — через bridge, вне VK — из query-строки адреса (там их нет, вернутся null).
  */
 export const getLaunchParams = async (): Promise<LaunchParams> => {
+  // VK передаёт параметры запуска в query-строке — читаем их сразу, без ожидания bridge.
+  const fromUrl = readLaunchParamsFromUrl();
+  if (fromUrl.appId) {
+    return fromUrl;
+  }
+
   // Вне VK bridge не отвечает на запросы — не ждём его вхолостую.
   if (!bridge.isEmbedded()) {
-    return readLaunchParamsFromUrl();
+    return fromUrl;
   }
 
   try {
-    const params = await bridge.send('VKWebAppGetLaunchParams');
-    return readLaunchParams(params as unknown as Record<string, unknown>);
+    const params = await withTimeout(bridge.send('VKWebAppGetLaunchParams'), QUICK_TIMEOUT_MS);
+    const parsed = readLaunchParams(params as unknown as Record<string, unknown>);
+    return parsed.appId ? parsed : fromUrl;
   } catch {
-    return readLaunchParamsFromUrl();
+    return fromUrl;
   }
 };
 
@@ -193,7 +247,7 @@ export type CommunityWidgetInstallResult =
  * @see https://dev.vk.com/ru/api/community-apps-widgets/getting-started
  */
 export const installCommunityWidget = async (
-  type: CommunityWidgetType = 'list',
+  type: CommunityWidgetType = DEFAULT_WIDGET_TYPE,
 ): Promise<CommunityWidgetInstallResult> => {
   const launch = await getLaunchParams();
 
@@ -208,10 +262,29 @@ export const installCommunityWidget = async (
   let groupId = launch.groupId;
 
   if (!groupId) {
+    if (!(await isMethodSupported('VKWebAppAddToCommunity'))) {
+      return {
+        ok: false,
+        reason: 'error',
+        message:
+          'Этот клиент VK не поддерживает добавление приложения в сообщество. Попробуйте открыть приложение в другом клиенте ВКонтакте.',
+      };
+    }
+
     try {
-      const data = await bridge.send('VKWebAppAddToCommunity');
+      const data = await withTimeout(bridge.send('VKWebAppAddToCommunity'), DIALOG_TIMEOUT_MS);
       groupId = toPositiveInt(data.group_id);
     } catch (error) {
+      if (isTimeoutError(error)) {
+        console.warn('[vkBridge] VKWebAppAddToCommunity не ответил за отведённое время');
+        return {
+          ok: false,
+          reason: 'error',
+          message:
+            'Окно выбора сообщества не открылось. Проверьте, что приложение добавлено как плагин для сообществ и в его настройках включён «Запуск приложения из сообщества».',
+        };
+      }
+
       const reason = getErrorReason(error);
       return {
         ok: false,
@@ -225,18 +298,42 @@ export const installCommunityWidget = async (
     return { ok: false, reason: 'error', message: 'Сообщество не выбрано.' };
   }
 
+  if (!(await isMethodSupported('VKWebAppShowCommunityWidgetPreviewBox'))) {
+    return {
+      ok: false,
+      reason: 'error',
+      message:
+        'Этот клиент VK не поддерживает установку виджетов сообщества. Попробуйте открыть приложение в другом клиенте ВКонтакте.',
+    };
+  }
+
   try {
-    const data = await bridge.send('VKWebAppShowCommunityWidgetPreviewBox', {
-      group_id: groupId,
-      type,
-      code: buildWidgetCode(launch.appId, type),
-    });
+    const data = await withTimeout(
+      bridge.send('VKWebAppShowCommunityWidgetPreviewBox', {
+        group_id: groupId,
+        type,
+        // group_id нужен, чтобы подставить фото сообщества (icon_id = club<id>),
+        // если картинки для плиток ещё не загружены в коллекцию сообщества.
+        code: buildWidgetCode(launch.appId, type, groupId),
+      }),
+      PREVIEW_TIMEOUT_MS,
+    );
 
     if (data.result) {
       return { ok: true, groupId };
     }
     return { ok: false, reason: 'error', message: 'Экран установки виджета не открылся.' };
   } catch (error) {
+    if (isTimeoutError(error)) {
+      console.warn('[vkBridge] VKWebAppShowCommunityWidgetPreviewBox не ответил за отведённое время');
+      return {
+        ok: false,
+        reason: 'error',
+        message:
+          'Экран установки виджета не открылся. Проверьте, что приложение настроено как плагин для сообществ, а вы — администратор этого сообщества.',
+      };
+    }
+
     const reason = getErrorReason(error);
     return {
       ok: false,
