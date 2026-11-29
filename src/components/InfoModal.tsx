@@ -40,6 +40,40 @@ const renderBlocks = (blocks: ModalBlock[]) => (
           );
         case 'text':
           return <Text key={index}>{block.value}</Text>;
+        case 'rich':
+          return (
+            <Text key={index} className="modal-rich">
+              {block.parts.map((part, partIndex) =>
+                part.type === 'link' ? (
+                  <a
+                    key={partIndex}
+                    className="modal-link"
+                    href={part.href}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {part.value}
+                  </a>
+                ) : part.bold ? (
+                  <strong key={partIndex}>{part.value}</strong>
+                ) : (
+                  <span key={partIndex}>{part.value}</span>
+                ),
+              )}
+            </Text>
+          );
+        case 'image':
+          return (
+            <figure key={index} className="modal-image">
+              <img src={block.src} alt={block.alt} loading="lazy" />
+            </figure>
+          );
+        case 'note':
+          return (
+            <Text key={index} className="modal-note">
+              {block.value}
+            </Text>
+          );
         case 'list':
           return (
             <ul key={index} className="modal-list">
@@ -112,7 +146,7 @@ export const InfoModal = ({ activeModal, onClose }: InfoModalProps) => (
         <Div>{renderBlocks(item.blocks)}</Div>
         <Div>
           <Button size="l" mode="secondary" stretched onClick={onClose}>
-            Закрыть
+            {item.closeLabel ?? 'Закрыть'}
           </Button>
         </Div>
         <Spacing size={8} />

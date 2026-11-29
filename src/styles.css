@@ -200,3 +200,32 @@
 a.modal-contact__value:hover {
   text-decoration: underline;
 }
+
+.modal-rich {
+  display: block;
+}
+
+.modal-link {
+  color: var(--vkui--color_text_link);
+  text-decoration: none;
+}
+
+.modal-link:hover {
+  text-decoration: underline;
+}
+
+.modal-image {
+  margin: 0;
+}
+
+.modal-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.modal-note {
+  color: var(--vkui--color_text_negative);
+  font-weight: 500;
+}

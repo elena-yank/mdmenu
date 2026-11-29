@@ -8,11 +8,21 @@ import hatWidgetImage from '../assets/hat1.png';
 import wandWidgetImage from '../assets/wand1.png';
 import adminWidgetImage from '../assets/admin1.png';
 import quibblerWidgetImage from '../assets/quibbler1.png';
+import hpworldImage from '../assets/hpworld.jpg';
+import hpschoolImage from '../assets/hpschool.jpg';
+
+/** Часть строки внутри блока `rich`: обычный текст, жирный текст или ссылка. */
+export type InlineNode =
+  | { type: 'text'; value: string; bold?: boolean }
+  | { type: 'link'; value: string; href: string };
 
 export type ModalBlock =
   | { type: 'lead'; value: string }
   | { type: 'heading'; value: string }
   | { type: 'text'; value: string }
+  | { type: 'rich'; parts: InlineNode[] }
+  | { type: 'image'; src: string; alt: string }
+  | { type: 'note'; value: string }
   | { type: 'list'; items: string[] }
   | { type: 'facts'; items: { label: string; value: string }[] }
   | {
@@ -40,6 +50,8 @@ export interface ModalMenuItem extends MenuItemBase {
   kind: 'modal';
   modalTitle: string;
   blocks: ModalBlock[];
+  /** Подпись кнопки закрытия окна (по умолчанию «Закрыть»). */
+  closeLabel?: string;
 }
 
 /** Плитка, открывающая другое мини-приложение VK */
@@ -75,7 +87,140 @@ export const MENU_ITEMS: MenuItem[] = [
     widgetImage: infoWidgetImage,
     accent: '#10151B',
     modalTitle: 'Информация',
-    blocks: [{ type: 'text', value: 'привет мир' }],
+    closeLabel: '↩ ВЕРНУТЬСЯ В МЕНЮ',
+    blocks: [
+      { type: 'heading', value: 'Добро пожаловать в Хогвартс!' },
+      {
+        type: 'rich',
+        parts: [
+          {
+            type: 'text',
+            value: 'Школа Чародейства и Волшебства Хогвартс',
+            bold: true,
+          },
+          {
+            type: 'text',
+            value:
+              ' — ролевая игра по вселенной Гарри Поттера, где Вы сможете создать собственного персонажа, пройти обучение магии, обрести друзей и написать свою уникальную историю в стенах легендарной школы.',
+          },
+        ],
+      },
+      {
+        type: 'text',
+        value:
+          'Ролевая игра носит не только развлекательный, но и обучающий характер. Обучение проходит на русском языке, по московскому времени (GMT+3).',
+      },
+      {
+        type: 'rich',
+        parts: [
+          {
+            type: 'text',
+            value: 'Для участия необходимо быть подписанным на две группы:',
+            bold: true,
+          },
+        ],
+      },
+      {
+        type: 'rich',
+        parts: [
+          { type: 'text', value: '➤ ' },
+          { type: 'text', value: 'Мир Гарри Поттера', bold: true },
+          { type: 'text', value: ' — основная группа проекта.' },
+        ],
+      },
+      { type: 'image', src: hpworldImage, alt: 'Мир Гарри Поттера' },
+      {
+        type: 'rich',
+        parts: [
+          { type: 'text', value: '➤ ' },
+          {
+            type: 'text',
+            value: 'Школа Чародейства и Волшебства Хогвартс',
+            bold: true,
+          },
+          { type: 'text', value: ' — непосредственно игровая площадка.' },
+        ],
+      },
+      {
+        type: 'image',
+        src: hpschoolImage,
+        alt: 'Школа Чародейства и Волшебства Хогвартс',
+      },
+      {
+        type: 'heading',
+        value: 'Чтобы стать частью волшебного мира, Вам предстоит:',
+      },
+      {
+        type: 'rich',
+        parts: [
+          { type: 'text', value: '➤ Получить собственную волшебную палочку в ' },
+          {
+            type: 'link',
+            value: 'Лавке Олливандера',
+            href: 'https://vk.ru/app54660044',
+          },
+          { type: 'text', value: '.' },
+        ],
+      },
+      {
+        type: 'rich',
+        parts: [
+          { type: 'text', value: '➤ Пройти ' },
+          {
+            type: 'link',
+            value: 'Распределение',
+            href: 'https://vk.ru/topic-127125958_46837734',
+          },
+          { type: 'text', value: ' на факультет.' },
+        ],
+      },
+      {
+        type: 'text',
+        value: '➤ Создать и продумать историю своего персонажа.',
+      },
+      {
+        type: 'text',
+        value:
+          'После прохождения всех необходимых этапов с Вами свяжется декан факультета и добавит в игру.',
+      },
+      {
+        type: 'rich',
+        parts: [
+          { type: 'text', value: 'Создатель и директор школы — ' },
+          {
+            type: 'link',
+            value: 'Лана МакДауэл',
+            href: 'https://vk.ru/lanamcdowel',
+          },
+          { type: 'text', value: '.' },
+        ],
+      },
+      {
+        type: 'rich',
+        parts: [
+          {
+            type: 'text',
+            value:
+              'После успешного окончания семи курсов Вы получите аттестат и сможете продолжить свою магическую историю в ',
+          },
+          {
+            type: 'link',
+            value: 'Магических деревнях',
+            href: 'https://vk.ru/magicalvillages',
+          },
+          {
+            type: 'text',
+            value:
+              ', развивая персонажа и внося личный вклад в мир магических профессий.',
+          },
+        ],
+      },
+      {
+        type: 'note',
+        value:
+          'Примечание. Администрация школы может по своему усмотрению не принять вас в игру, не сообщая причины.',
+      },
+    ],
   },
   {
     kind: 'link',
