@@ -74,8 +74,11 @@ export const normalizeContent = (raw: unknown): ContentMap => {
           typeof entry.modalTitle === 'string'
             ? entry.modalTitle
             : defaults[id].modalTitle,
+        // Если в сохранённом содержимом подписи нет, берём её из `menu.ts`.
         closeLabel:
-          typeof entry.closeLabel === 'string' ? entry.closeLabel : undefined,
+          typeof entry.closeLabel === 'string'
+            ? entry.closeLabel
+            : defaults[id].closeLabel,
         blocks: Array.isArray(entry.blocks)
           ? deepClone(entry.blocks)
           : defaults[id].blocks,

@@ -301,12 +301,15 @@ export const getSectionFromLocation = (): string | null => {
   const params = getLocationSearchParams();
 
   const candidates = [
+    // Фрагмент целиком идёт первым: VK может оставить в query-строке
+    // параметр запуска `hash` от предыдущего запуска, а актуальный раздел
+    // положить в `#...`. На мобильных во фрагменте лежат параметры запуска —
+    // `normalizeSectionId` достанет `hash` и оттуда.
+    window.location.hash,
     params.get('hash'),
     params.get('section'),
     params.get('vk_ref'),
     params.get('ref'),
-    // Фрагмент целиком: на мобильных там лежат параметры запуска.
-    window.location.hash,
   ];
 
   for (const candidate of candidates) {
@@ -350,11 +353,13 @@ export const getSectionFromUrl = (
   try {
     const url = new URL(rawLocation, window.location.href);
     const candidates = [
+      // Явный фрагмент важнее параметра запуска `hash`: последний может
+      // относиться к предыдущему запуску приложения.
+      url.hash,
       url.searchParams.get('hash'),
       url.searchParams.get('section'),
       url.searchParams.get('vk_ref'),
       url.searchParams.get('ref'),
-      url.hash,
     ];
 
     for (const candidate of candidates) {

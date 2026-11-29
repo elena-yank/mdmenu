@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useRef } from 'react';
-import type { ClipboardEvent, ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  ClipboardEvent,
+  KeyboardEvent,
+  MouseEvent,
+  ReactNode,
+} from 'react';
 import { CONTENT_ASSETS } from '../data/assets';
 import { escapeHtml, sanitizeHtml } from '../data/html';
 import { readFileAsDataUrl } from './AdminFields';
@@ -26,6 +31,39 @@ const TEXT_COLORS = [
   { value: '#7c8899', label: 'Серый' },
 ];
 
+const IMAGE_WIDTHS = [25, 50, 75, 100];
+
+/**
+ * Атрибут-маркер выделенной картинки. Перед чтением HTML он временно
+ * снимается, поэтому в сохраняемую разметку не попадает.
+ */
+const SELECTED_ATTR = 'data-rte-selected';
+
+type ImageAlign = 'left' | 'center' | 'right';
+
+/** Элемент, который двигается вместе с картинкой (figure/ссылка/сама картинка). */
+const getImageContainer = (img: HTMLImageElement): HTMLElement => {
+  const figure = img.closest('figure');
+  if (figure) {
+    return figure as HTMLElement;
+  }
+  const link = img.closest('a');
+  if (link) {
+    return link as HTMLElement;
+  }
+  return img;
+};
+
+/** Блок, внутри которого выравнивается картинка. */
+const getAlignTarget = (img: HTMLImageElement): HTMLElement => {
+  const container = getImageContainer(img);
+  const tag = container.tagName.toLowerCase();
+  if (['figure', 'div', 'p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)) {
+    return container;
+  }
+  return container.parentElement ?? container;
+};
+
 /**
  * Простой визуальный редактор без внешних зависимостей: сплошное поле,
  * в котором текст сразу размечен — жирный, курсив, ссылки, картинки и т.д.
@@ -42,18 +80,31 @@ export const RichTextEditor = ({
   const lastValueRef = useRef<string | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
   const onChangeRef = useRef(onChange);
+  const [selectedImage, setSelectedImage] = useState<HTMLImageElement | null>(
+    null,
+  );
+  const [imageWidth, setImageWidth] = useState('');
+  const [imageAlign, setImageAlign] = useState<ImageAlign | ''>('');
 
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
 
-  /** Читает HTML из поля и сообщает наружу. */
+  /**
+   * Читает HTML из поля и сообщает наружу. Служебный атрибут выделения
+   * снимается на время чтения, чтобы не попасть в сохраняемые данные.
+   */
   const emitChange = useCallback(() => {
     const editor = editorRef.current;
     if (!editor) {
       return;
     }
+    const marked = Array.from(editor.querySelectorAll(`[${SELECTED_ATTR}]`));
+    marked.forEach((element) => element.removeAttribute(SELECTED_ATTR));
     const html = editor.innerHTML;
+    marked.forEach((element) =>
+      element.setAttribute(SELECTED_ATTR, 'true'),
+    );
     lastValueRef.current = html;
     onChangeRef.current(html);
   }, []);
@@ -70,6 +121,9 @@ export const RichTextEditor = ({
     }
     editor.innerHTML = value;
     lastValueRef.current = value;
+    setSelectedImage(null);
+    setImageWidth('');
+    setImageAlign('');
   }, [value]);
 
   const rememberSelection = useCallback(() => {
@@ -189,6 +243,189 @@ export const RichTextEditor = ({
       document.execCommand('insertText', false, text);
     }
     emitChange();
+  };
+
+  /** Снимает маркер выделения со всех картинок. */
+  const markSelectedImage = (img: HTMLImageElement | null) => {
+    const editor = editorRef.current;
+    editor
+      ?.querySelectorAll(`[${SELECTED_ATTR}]`)
+      .forEach((element) => element.removeAttribute(SELECTED_ATTR));
+    if (img) {
+      img.setAttribute(SELECTED_ATTR, 'true');
+    }
+  };
+
+  const clearImageSelection = () => {
+    markSelectedImage(null);
+    setSelectedImage(null);
+    setImageWidth('');
+    setImageAlign('');
+  };
+
+  const selectImage = (img: HTMLImageElement) => {
+    markSelectedImage(img);
+    setSelectedImage(img);
+
+    const width = img.style.width;
+    setImageWidth(width.endsWith('%') ? width.replace('%', '') : '');
+
+    const align = getAlignTarget(img).style.textAlign;
+    setImageAlign(
+      align === 'left' || align === 'center' || align === 'right'
+        ? align
+        : '',
+    );
+  };
+
+  /** Удаляет выделенную картинку вместе с пустой ссылкой/подписью. */
+  const deleteSelectedImage = () => {
+    const img = selectedImage;
+    if (!img) {
+      return;
+    }
+
+    const figure = img.closest('figure');
+    if (figure) {
+      figure.remove();
+    } else {
+      const link = img.closest('a');
+      const onlyImage =
+        link &&
+        link.querySelectorAll('img').length === 1 &&
+        !(link.textContent ?? '').trim();
+      if (onlyImage && link) {
+        link.remove();
+      } else {
+        img.remove();
+      }
+    }
+
+    setSelectedImage(null);
+    setImageWidth('');
+    setImageAlign('');
+    emitChange();
+  };
+
+  /** Меняет ширину картинки в процентах; пустое значение — сброс. */
+  const applyImageWidth = (raw: string) => {
+    const img = selectedImage;
+    if (!img) {
+      return;
+    }
+
+    if (!raw.trim()) {
+      img.style.removeProperty('width');
+      img.style.removeProperty('height');
+      img.style.removeProperty('max-width');
+      setImageWidth('');
+      emitChange();
+      return;
+    }
+
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) {
+      return;
+    }
+
+    const percent = Math.min(100, Math.max(5, Math.round(parsed)));
+    img.style.width = `${percent}%`;
+    img.style.height = 'auto';
+    img.style.maxWidth = '100%';
+    setImageWidth(String(percent));
+    emitChange();
+  };
+
+  const applyImageAlign = (align: ImageAlign) => {
+    const img = selectedImage;
+    if (!img) {
+      return;
+    }
+
+    const editor = editorRef.current;
+    let target = getAlignTarget(img);
+
+    // Картинка лежит прямо в корне редактора — оборачиваем её в блок,
+    // чтобы выравнивание не применялось ко всему содержимому сразу.
+    if (editor && target === editor) {
+      const container = getImageContainer(img);
+      const wrapper = document.createElement('div');
+      container.replaceWith(wrapper);
+      wrapper.appendChild(container);
+      target = wrapper;
+    }
+
+    // text-align выравнивает картинку в обычном блоке (редактор),
+    // align-items — когда блок стал flex-контейнером (figure в публикации).
+    target.style.textAlign = align;
+    target.style.alignItems =
+      align === 'center'
+        ? 'center'
+        : align === 'right'
+          ? 'flex-end'
+          : 'flex-start';
+
+    setImageAlign(align);
+    emitChange();
+  };
+
+  /** Перемещает картинку (или блок с ней) выше/ниже среди соседних блоков. */
+  const moveSelectedImage = (direction: -1 | 1) => {
+    const img = selectedImage;
+    if (!img) {
+      return;
+    }
+
+    const editor = editorRef.current;
+    // Поднимаемся до блока, который лежит прямо в редакторе: так картинка
+    // перемещается относительно соседних абзацев/блоков, а не внутри них.
+    let block = getImageContainer(img);
+    while (editor && block.parentElement && block.parentElement !== editor) {
+      block = block.parentElement;
+    }
+    const parent = block.parentElement;
+    if (!parent) {
+      return;
+    }
+
+    if (direction === -1) {
+      const previous = block.previousElementSibling;
+      if (previous) {
+        parent.insertBefore(block, previous);
+      }
+    } else {
+      const next = block.nextElementSibling;
+      if (next) {
+        parent.insertBefore(next, block);
+      }
+    }
+
+    emitChange();
+  };
+
+  const handleEditorClick = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.tagName === 'IMG') {
+      event.preventDefault();
+      selectImage(target as HTMLImageElement);
+      return;
+    }
+    if (selectedImage) {
+      clearImageSelection();
+    }
+  };
+
+  const handleEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!selectedImage) {
+      return;
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      deleteSelectedImage();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      clearImageSelection();
+    }
   };
 
   const tool = (
@@ -351,6 +588,89 @@ export const RichTextEditor = ({
         </div>
       </div>
 
+      {selectedImage ? (
+        <div className="admin-rte__image-panel">
+          <span className="admin-rte__image-title">Картинка</span>
+
+          <div className="admin-rte__image-row">
+            <span className="admin-rte__label">Ширина</span>
+            {IMAGE_WIDTHS.map((percent) => (
+              <button
+                key={percent}
+                type="button"
+                className={`admin-rte__btn admin-rte__btn--small${
+                  imageWidth === String(percent)
+                    ? ' admin-rte__btn--active'
+                    : ''
+                }`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => applyImageWidth(String(percent))}
+              >
+                {percent}%
+              </button>
+            ))}
+            <input
+              type="number"
+              className="admin-input admin-input--tiny"
+              min={5}
+              max={100}
+              value={imageWidth}
+              placeholder="100"
+              title="Ширина картинки в процентах"
+              onChange={(event) => setImageWidth(event.target.value)}
+              onBlur={() => applyImageWidth(imageWidth)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  applyImageWidth(imageWidth);
+                }
+              }}
+            />
+            <span className="admin-rte__label">%</span>
+          </div>
+
+          <div className="admin-rte__image-row">
+            <span className="admin-rte__label">Положение</span>
+            {tool(
+              '←',
+              'Прижать влево',
+              () => applyImageAlign('left'),
+              imageAlign === 'left' ? 'admin-rte__btn--active' : '',
+            )}
+            {tool(
+              '↔',
+              'По центру',
+              () => applyImageAlign('center'),
+              imageAlign === 'center' ? 'admin-rte__btn--active' : '',
+            )}
+            {tool(
+              '→',
+              'Прижать вправо',
+              () => applyImageAlign('right'),
+              imageAlign === 'right' ? 'admin-rte__btn--active' : '',
+            )}
+            {tool('↑', 'Переместить выше', () => moveSelectedImage(-1))}
+            {tool('↓', 'Переместить ниже', () => moveSelectedImage(1))}
+            <button
+              type="button"
+              className="admin-rte__btn admin-rte__btn--danger"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={deleteSelectedImage}
+            >
+              🗑 Удалить
+            </button>
+            <button
+              type="button"
+              className="admin-rte__btn"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={clearImageSelection}
+            >
+              Готово
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div
         ref={editorRef}
         className="admin-rte__area"
@@ -362,6 +682,8 @@ export const RichTextEditor = ({
         data-placeholder={placeholder ?? 'Начните печатать текст…'}
         onInput={emitChange}
         onPaste={handlePaste}
+        onClick={handleEditorClick}
+        onKeyDown={handleEditorKeyDown}
         onBlur={() => {
           rememberSelection();
           emitChange();

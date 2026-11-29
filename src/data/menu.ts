@@ -480,6 +480,7 @@ export const MENU_ITEMS: MenuItem[] = [
     widgetImage: quibblerWidgetImage,
     accent: '#591919',
     modalTitle: 'Придира',
+    closeLabel: '↩ ВЕРНУТЬСЯ В МЕНЮ',
     blocks: [{ type: 'text', value: 'привет мир' }],
   },
 ];

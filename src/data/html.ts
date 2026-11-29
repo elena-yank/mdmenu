@@ -136,6 +136,19 @@ const ALLOWED_STYLE_PROPS = new Set([
   'font-style',
   'text-decoration',
   'text-align',
+  // Размер и выравнивание картинок из визуального редактора.
+  'width',
+  'height',
+  'max-width',
+  'min-width',
+  'object-fit',
+  'margin',
+  'margin-top',
+  'margin-right',
+  'margin-bottom',
+  'margin-left',
+  'display',
+  'align-items',
 ]);
 
 const UNSAFE_STYLE = /(url\s*\(|expression|javascript:|behavior\s*:)/i;

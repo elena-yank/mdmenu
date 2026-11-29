@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Panel, PanelHeader, PanelHeaderButton, Snackbar } from '@vkontakte/vkui';
 import { Icon24Add, Icon24Done } from '@vkontakte/icons';
 import { InfoModal } from './components/InfoModal';
@@ -44,6 +44,12 @@ export const App = () => {
   const [installing, setInstalling] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const tileLinks = useTileLinks();
+  /**
+   * Сброс навигационного состояния при закрытии окна. Заполняется внутри
+   * эффекта, чтобы убрать раздел из адреса и не открывать его снова после
+   * возврата в приложение.
+   */
+  const closeModalRef = useRef<(section: string | null) => void>(() => {});
 
   // Виджет сообщества ведёт на vk.ru/app<id>_-<group>#<раздел> — VK передаёт
   // фрагмент в параметре запуска `hash`, по нему сразу открываем нужное окно.
@@ -51,42 +57,238 @@ export const App = () => {
     const isKnownSection = (value: string | null): value is string =>
       Boolean(value) && MODAL_IDS.has(value as string);
 
-    /** Открывает раздел, если он известен; иначе состояние не меняется. */
-    const openSection = (raw: string | null) => {
-      const section = normalizeSectionId(raw);
-      if (isKnownSection(section)) {
-        setActiveModal(section);
+    const timers: number[] = [];
+    const later = (delay: number, callback: () => void) => {
+      timers.push(window.setTimeout(callback, delay));
+    };
+
+    /**
+     * Ключ, под которым запоминаем последний показанный раздел. Нужен, чтобы
+     * отличить устаревшие параметры запуска от свежего адреса: VK может
+     * переиспользовать WebView и отдавать `hash` предыдущего запуска.
+     */
+    const LAST_SECTION_KEY = 'worldmenu:last-section';
+
+    /**
+     * Убирает раздел из фрагмента адреса, не вызывая `hashchange`.
+     * Параметры запуска VK (если они лежат во фрагменте) сохраняются —
+     * удаляется только ключ `hash`/сам раздел.
+     */
+    const clearSectionFromUrl = (section: string) => {
+      try {
+        const url = new URL(window.location.href);
+        const rawHash = url.hash.replace(/^#/, '');
+        if (!rawHash) {
+          return;
+        }
+
+        if (rawHash.includes('=') || rawHash.includes('&')) {
+          const params = new URLSearchParams(rawHash);
+          if (params.get('hash') === section) {
+            params.delete('hash');
+          }
+          url.hash = params.toString();
+        } else if (normalizeSectionId(rawHash) === section) {
+          url.hash = '';
+        }
+
+        window.history.replaceState(null, '', url.toString());
+      } catch {
+        // Адрес менять не обязательно — достаточно внутреннего состояния.
       }
     };
 
-    /** Открывает раздел или закрывает окно, если раздела нет. */
-    const applySection = (raw: string | null) => {
+    const readLastSection = (): string | null => {
+      try {
+        const value = window.sessionStorage.getItem(LAST_SECTION_KEY);
+        return value && MODAL_IDS.has(value) ? value : null;
+      } catch {
+        return null;
+      }
+    };
+
+    /** Показывает раздел и запоминает его как последний. */
+    const showSection = (section: string | null) => {
+      setActiveModal(section);
+      if (!section) {
+        return;
+      }
+      try {
+        window.sessionStorage.setItem(LAST_SECTION_KEY, section);
+      } catch {
+        // sessionStorage может быть недоступен — обойдёмся без него.
+      }
+    };
+
+    /** Раздел, уже применённый из параметра запуска `hash`. */
+    let appliedLaunchSection: string | null = null;
+    /** Раздел из последнего события `VKWebAppChangeFragment`. */
+    let fragmentSection: string | null = null;
+    /** Пришло ли событие VK с новым фрагментом после последнего закрытия. */
+    let fragmentSeen = false;
+    /** Раздел, уже применённый из адреса страницы. */
+    let locationSection: string | null = null;
+    /**
+     * Раздел, который был открыт перед последним закрытием. Нужен как база
+     * для сравнения: событие VK или адрес могут обновить «последний раздел»
+     * раньше, чем мы проверим параметры запуска.
+     */
+    let sectionBeforeHide: string | null = null;
+    /**
+     * Раздел, который пользователь закрыл кнопкой. Пока не придёт новый
+     * сигнал (фрагмент или hashchange), не открываем его повторно — иначе
+     * окно «возвращается» само.
+     */
+    let closedSection: string | null = null;
+    /** Окно закрыто пользователем: параметры запуска пока не применяем. */
+    let closedByUser = false;
+
+    /** Достаёт известный раздел из адреса страницы. */
+    const readLocationSection = (): string | null => {
+      const section = normalizeSectionId(getSectionFromLocation());
+      return isKnownSection(section) ? section : null;
+    };
+
+    /**
+     * Открывает раздел из адреса страницы.
+     *
+     * Повторно тот же раздел не применяется (если не `force`): иначе
+     * отложенные проверки после запуска возвращали бы пользователя к разделу
+     * из ссылки, даже если он уже открыл другое окно вручную.
+     */
+    const applyLocationSection = (force = false): string | null => {
+      const section = readLocationSection();
+      if (!section) {
+        return null;
+      }
+      if (section === closedSection) {
+        return null;
+      }
+      closedSection = null;
+      if (!force && section === locationSection) {
+        return section;
+      }
+      locationSection = section;
+      showSection(section);
+      return section;
+    };
+
+    /**
+     * Открывает раздел из параметра запуска VK (`hash`).
+     *
+     * Пока WebView не перезагружен, `VKWebAppGetLaunchParams` может вернуть
+     * `hash` первого запуска. Повторно тот же раздел не применяем, иначе он
+     * перекрывает раздел, выбранный в виджете: открыли «Информацию», закрыли,
+     * нажали «Администрацию», а приложение снова показало «Информацию».
+     *
+     * `allowSame` разрешает повторное применение того же раздела — нужен,
+     * когда адрес страницы не содержит фрагмент и раздел известен только
+     * из параметров запуска.
+     *
+     * `previous` — раздел, показанный в прошлый раз. Если параметр запуска
+     * совпадает с ним, а адрес уже указывает на другой раздел, считаем
+     * параметр устаревшим и не перекрываем актуальный выбор.
+     */
+    const applyLaunchSection = (
+      allowSame = false,
+      previous: string | null = readLastSection(),
+    ) => {
+      void getSectionFromVk().then((raw) => {
+        const section = normalizeSectionId(raw);
+        if (!isKnownSection(section)) {
+          return;
+        }
+        // Пока пользователь не выбрал новый раздел (фрагмент/hashchange),
+        // параметры запуска не применяем: после закрытия они могут вернуть
+        // то же или предыдущее окно.
+        if (closedByUser) {
+          return;
+        }
+        // Окно, закрытое пользователем, не открываем снова.
+        if (section === closedSection) {
+          return;
+        }
+        closedSection = null;
+        // Свежий фрагмент от клиента VK важнее параметров запуска: они могут
+        // относиться к предыдущему запуску WebView.
+        if (fragmentSeen && section !== appliedLaunchSection) {
+          return;
+        }
+        const location = readLocationSection();
+        if (location && section !== location && section === previous) {
+          return;
+        }
+        if (!allowSame && section === appliedLaunchSection) {
+          return;
+        }
+        appliedLaunchSection = section;
+        showSection(section);
+      });
+    };
+
+    /** Применяет раздел из фрагмента, который прислал клиент VK. */
+    const applyFragmentSection = (raw: string | null) => {
       const section = normalizeSectionId(raw);
-      setActiveModal(isKnownSection(section) ? section : null);
+      const known = isKnownSection(section) ? section : null;
+      // Клиент VK явно сообщил новый фрагмент — это новый выбор пользователя,
+      // даже если раздел совпадает с ранее закрытым. Пустой фрагмент (меню)
+      // не должен снова разрешать параметры запуска.
+      closedSection = null;
+      if (known) {
+        closedByUser = false;
+      }
+      fragmentSection = known;
+      fragmentSeen = true;
+      showSection(known);
     };
 
-    const openSectionFromLocation = () => openSection(getSectionFromLocation());
-    // На мобильных клиентах адрес WebView может не содержать фрагмент —
-    // тогда раздел приходит только через bridge (`hash` в параметрах запуска).
-    const openSectionFromVk = () => {
-      void getSectionFromVk().then(openSection);
+    /**
+     * Закрытие окна пользователем: убираем раздел из адреса и запоминаем его
+     * как закрытый, чтобы восстановление WebView не открыло окно повторно.
+     */
+    closeModalRef.current = (section) => {
+      if (section) {
+        closedSection = section;
+        closedByUser = true;
+        appliedLaunchSection = section;
+        clearSectionFromUrl(section);
+        try {
+          window.sessionStorage.removeItem(LAST_SECTION_KEY);
+        } catch {
+          // sessionStorage может быть недоступен.
+        }
+      }
+      fragmentSection = null;
+      fragmentSeen = false;
+      locationSection = null;
+      sectionBeforeHide = null;
     };
 
-    openSectionFromLocation();
-    openSectionFromVk();
+    // Первичное открытие: адрес точнее, параметры запуска — запасной вариант.
+    const initialPreviousSection = readLastSection();
+    applyLocationSection();
+    applyLaunchSection(false, initialPreviousSection);
 
     // Некоторые клиенты VK дописывают параметры запуска после загрузки страницы,
     // поэтому проверяем ещё пару раз с небольшой задержкой.
-    const retries = [300, 1000, 2000].map((delay) =>
-      window.setTimeout(() => {
-        openSectionFromLocation();
-        openSectionFromVk();
-      }, delay),
+    [300, 1000, 2000].forEach((delay) =>
+      later(delay, () => {
+        applyLocationSection();
+        applyLaunchSection(false, initialPreviousSection);
+      }),
     );
 
     // Смена hash без перезагрузки: если в адресе больше нет раздела
     // (например, открыли меню), закрываем ранее открытое окно.
-    const handleHashChange = () => applySection(getSectionFromLocation());
+    const handleHashChange = () => {
+      const section = readLocationSection();
+      closedSection = null;
+      if (section) {
+        closedByUser = false;
+      }
+      locationSection = section;
+      showSection(section);
+    };
     window.addEventListener('hashchange', handleHashChange);
 
     /**
@@ -98,23 +300,45 @@ export const App = () => {
       window.matchMedia('(pointer: coarse)').matches ||
       window.matchMedia('(max-width: 767px)').matches;
 
-    /** Закрывает окно и заново определяет раздел из параметров запуска. */
-    const resetToLaunchSection = () => {
-      setActiveModal(null);
-      openSectionFromLocation();
-      openSectionFromVk();
-    };
-
     const handleHide = () => {
-      if (isMobileClient()) {
-        setActiveModal(null);
+      if (!isMobileClient()) {
+        return;
       }
+      sectionBeforeHide = readLastSection();
+      setActiveModal(null);
+      // `closedSection` не сбрасываем: иначе после сворачивания WebView
+      // закрытое окно может открыться снова из параметров запуска.
+      fragmentSection = null;
+      fragmentSeen = false;
+      locationSection = null;
     };
 
+    /**
+     * Возвращает окно, соответствующее последнему выбору в виджете.
+     *
+     * Приоритет: событие VK с новым фрагментом → адрес страницы → параметры
+     * запуска. Параметры запуска идут последними, потому что VK может отдавать
+     * их от первого запуска WebView, и раньше они перекрывали актуальный выбор.
+     */
     const handleRestore = () => {
-      if (isMobileClient()) {
-        resetToLaunchSection();
+      if (!isMobileClient()) {
+        return;
       }
+
+      const previous = sectionBeforeHide ?? readLastSection();
+
+      if (fragmentSection) {
+        showSection(fragmentSection);
+        applyLaunchSection(false, previous);
+      } else {
+        const location = applyLocationSection(true);
+        applyLaunchSection(!location, previous);
+      }
+
+      // VK может обновить параметры запуска уже после восстановления.
+      [300, 1000].forEach((delay) =>
+        later(delay, () => applyLaunchSection(false, previous)),
+      );
     };
 
     // События браузера: сворачивание вкладки и возврат из bfcache.
@@ -139,7 +363,7 @@ export const App = () => {
     // События VK Bridge: приложение скрыли/восстановили или сменили фрагмент.
     const unsubscribeNavigation = subscribeNavigation((event) => {
       if (event.type === 'fragment') {
-        applySection(getSectionFromUrl(event.location));
+        applyFragmentSection(getSectionFromUrl(event.location));
         return;
       }
       if (event.type === 'hide') {
@@ -150,7 +374,7 @@ export const App = () => {
     });
 
     return () => {
-      retries.forEach((timer) => window.clearTimeout(timer));
+      timers.forEach((timer) => window.clearTimeout(timer));
       window.removeEventListener('hashchange', handleHashChange);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', handlePageHide);
@@ -184,6 +408,12 @@ export const App = () => {
       return { ...item, url: link.url };
     }
     return item;
+  };
+
+  /** Закрывает окно и сбрасывает раздел, чтобы оно не открылось повторно. */
+  const handleModalClose = () => {
+    closeModalRef.current(activeModal);
+    setActiveModal(null);
   };
 
   const handleTileClick = (item: MenuItem) => {
@@ -279,7 +509,7 @@ export const App = () => {
         })}
       </div>
 
-      <InfoModal activeModal={activeModal} onClose={() => setActiveModal(null)} />
+      <InfoModal activeModal={activeModal} onClose={handleModalClose} />
 
       {toast && (
         <Snackbar

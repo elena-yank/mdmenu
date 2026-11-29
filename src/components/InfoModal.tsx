@@ -55,11 +55,15 @@ export const InfoModal = ({ activeModal, onClose }: InfoModalProps) => {
             <Div>
               <ModalBlocks blocks={modal.blocks} />
             </Div>
-            <Div>
+            {/*
+              Кнопка закреплена внизу области прокрутки: в длинных окнах
+              (например, «Придира») на телефоне до неё иначе сложно добраться.
+            */}
+            <div className="modal-actions">
               <Button size="l" mode="secondary" stretched onClick={onClose}>
-                {modal.closeLabel ?? 'Закрыть'}
+                {modal.closeLabel ?? '↩ ВЕРНУТЬСЯ В МЕНЮ'}
               </Button>
-            </Div>
+            </div>
             <Spacing size={8} />
           </ModalPage>
         );
