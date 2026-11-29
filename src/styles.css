@@ -127,6 +127,63 @@
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
+/*
+ * Портретная ориентация на телефоне.
+ *
+ * Пять узких колонок делают плитку уже, чем её картинка. Раскладываем
+ * пункты в две строки — 2 сверху и 3 снизу — и растягиваем картинку на всю
+ * плитку по ширине, чтобы не было пустых полос по бокам. Подпись остаётся
+ * поверх нижней части картинки и всегда помещается в одну строку.
+ */
+@media (max-width: 767px) and (orientation: portrait) {
+  .tiles {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 0;
+  }
+
+  .tile {
+    min-height: 0;
+  }
+
+  /* Первые два пункта — по половине ширины, остальные три — по трети. */
+  .tile:nth-child(1),
+  .tile:nth-child(2) {
+    grid-column: span 3;
+  }
+
+  .tile:nth-child(n + 3) {
+    grid-column: span 2;
+  }
+
+  /* Картинка заполняет плитку по ширине: пустых полос по бокам нет. */
+  .tile__media img {
+    object-fit: cover;
+  }
+
+  .tile__body {
+    padding: 28px 2px 8px;
+  }
+
+  /*
+   * Подпись — в одну строку. Размер шрифта привязан к ширине плитки:
+   * у верхних плиток она вдвое шире, поэтому шрифт крупнее.
+   */
+  .tile .tile__title {
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+
+  .tile:nth-child(1) .tile__title,
+  .tile:nth-child(2) .tile__title {
+    font-size: clamp(12px, 3.6vw, 18px);
+  }
+
+  .tile:nth-child(n + 3) .tile__title {
+    font-size: clamp(9px, 2.7vw, 14px);
+  }
+}
+
 /* ---------- Контент модального окна ---------- */
 
 /*
