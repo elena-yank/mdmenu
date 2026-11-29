@@ -21,8 +21,8 @@ export const App = () => {
   const [installing, setInstalling] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
 
-  // Виджет сообщества ведёт на https://vk.com/app<id>#<раздел> —
-  // при запуске по такой ссылке сразу открываем нужный раздел.
+  // Виджет сообщества ведёт на vk.ru/app<id>_-<group>#<раздел> — VK передаёт
+  // фрагмент в параметре запуска `hash`, по нему сразу открываем нужное окно.
   useEffect(() => {
     const openSectionFromLocation = () => {
       const section = getSectionFromLocation();
@@ -32,8 +32,17 @@ export const App = () => {
     };
 
     openSectionFromLocation();
+    // Некоторые клиенты VK дописывают параметры запуска после загрузки страницы,
+    // поэтому проверяем ещё пару раз с небольшой задержкой.
+    const retries = [300, 1000].map((delay) =>
+      window.setTimeout(openSectionFromLocation, delay),
+    );
+
     window.addEventListener('hashchange', openSectionFromLocation);
-    return () => window.removeEventListener('hashchange', openSectionFromLocation);
+    return () => {
+      retries.forEach((timer) => window.clearTimeout(timer));
+      window.removeEventListener('hashchange', openSectionFromLocation);
+    };
   }, []);
 
   // Уведомление об установке виджета скрываем самостоятельно.

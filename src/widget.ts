@@ -72,9 +72,11 @@ export const buildAppLink = (appId: number, sectionId?: string): string => {
  * а не отдельной страницей. Если приложение не добавлено в сообщество
  * плагином, VK откроет его как обычное мини-приложение.
  *
- * `sectionId` передаётся параметром `ref`: VK превращает его в `vk_ref`
- * в параметрах запуска, и приложение сразу открывает нужное модальное окно.
+ * `sectionId` передаётся после `#`: по документации VK произвольные параметры
+ * при запуске по прямой ссылке передаются только так (знак `?` не работает).
+ * VK кладёт всё, что было после `#`, в параметр запуска `hash`.
  *
+ * @see https://dev.vk.com/ru/development/launch/launch-params
  * @see https://dev.vk.com/ru/plugins/creating-and-settings
  */
 export const buildCommunityAppLink = (
@@ -83,7 +85,7 @@ export const buildCommunityAppLink = (
   sectionId?: string,
 ): string => {
   const base = `https://vk.ru/app${appId}_-${groupId}`;
-  return sectionId ? `${base}?ref=${encodeURIComponent(sectionId)}` : base;
+  return sectionId ? `${base}#${encodeURIComponent(sectionId)}` : base;
 };
 
 /**
@@ -92,7 +94,7 @@ export const buildCommunityAppLink = (
  *   (`vk.ru/app<id>_-<group_id>`), чтобы VK показал его поверх страницы
  *   сообщества, а не отдельной страницей;
  * - плитка-раздел тоже открывается в контексте сообщества (поверх страницы
- *   сообщества) и передаёт раздел через `ref` — приложение сразу показывает
+ *   сообщества) и передаёт раздел через `#` — приложение сразу показывает
  *   нужное модальное окно. Без `group_id` остаётся прямая ссылка с hash.
  */
 const menuItemLink = (appId: number, item: MenuItem, groupId?: number): string => {
@@ -213,22 +215,30 @@ export const buildWidgetCode = (
 /**
  * Достаёт id раздела из адреса страницы.
  *
- * Виджет ведёт на `vk.ru/app<id>_-<group>?ref=<section>`: VK превращает `ref`
- * в параметр запуска `vk_ref`, поэтому раздел читаем из него. Дополнительно
- * поддерживаем hash (`#info`) и `?section=info` — они удобны при локальной
- * проверке и в прямой ссылке на приложение.
+ * Виджет ведёт на `vk.ru/app<id>_-<group>#<section>`. VK передаёт всё, что было
+ * после `#`, в параметре запуска `hash` (query-строка iframe), поэтому сначала
+ * читаем его. Дополнительно поддерживаем `window.location.hash`, `vk_ref`/`ref`
+ * и `?section=` — это удобно при локальной проверке и в прямой ссылке.
+ *
+ * @see https://dev.vk.com/ru/development/launch/launch-params
  */
 export const getSectionFromLocation = (): string | null => {
   const params = new URLSearchParams(window.location.search);
 
-  const fromRef = params.get('vk_ref') ?? params.get('ref');
-  if (fromRef) {
-    return fromRef;
+  // VK передаёт фрагмент ссылки (`#info`) в параметре запуска `hash`.
+  const fromHashParam = params.get('hash');
+  if (fromHashParam) {
+    return fromHashParam.replace(/^#?\/?/, '');
   }
 
   const hash = window.location.hash.replace(/^#\/?/, '');
   if (hash) {
     return hash;
+  }
+
+  const fromRef = params.get('vk_ref') ?? params.get('ref');
+  if (fromRef) {
+    return fromRef;
   }
 
   return params.get('section');
