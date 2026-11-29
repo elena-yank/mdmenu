@@ -105,10 +105,13 @@ export const MENU_ITEMS: MenuItem[] = [
         // Прямой адрес самого мини-приложения. Из ссылки запуска удалены
         // персональные и сессионные параметры (vk_user_id, sign, vk_ts,
         // vk_is_app_user, vk_is_favorite и т.п.) — в коде их хранить нельзя.
+        // Приложение разрешает встраивание только с доменов VK (CSP
+        // frame-ancestors), поэтому fallback открывает его в новой вкладке.
         type: 'iframe',
         src: 'https://ollivanders.aurorhq.ru/?vk_app_id=54660044&vk_language=ru&vk_platform=desktop_web&vk_ref=left_nav',
         title: 'Получить палочку',
-        fallbackUrl: 'https://vk.com/app54660044',
+        fallbackUrl:
+          'https://ollivanders.aurorhq.ru/?vk_app_id=54660044&vk_language=ru&vk_platform=desktop_web&vk_ref=left_nav',
       },
     ],
   },

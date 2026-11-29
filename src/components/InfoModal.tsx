@@ -99,7 +99,7 @@ const renderBlocks = (blocks: ModalBlock[]) => (
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    откройте приложение в VK
+                    откройте приложение в новой вкладке
                   </a>
                   .
                 </Text>
