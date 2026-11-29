@@ -81,11 +81,20 @@ export const subscribeAppearance = (onChange: (appearance: Appearance) => void):
 
 /**
  * Открывает другое мини-приложение VK по app_id.
+ *
+ * Если известно сообщество, передаём `group_id`: VK открывает приложение
+ * в контексте сообщества — поверх его страницы, а не отдельной страницей.
+ * На Web параметр игнорируется, на Android/iOS учитывается.
+ *
  * Если bridge недоступен (обычный браузер) — открываем ссылку.
  */
 export const openVkApp = async (appId: number, url: string): Promise<void> => {
   try {
-    await bridge.send('VKWebAppOpenApp', { app_id: appId });
+    const launch = await getLaunchParams();
+    await bridge.send('VKWebAppOpenApp', {
+      app_id: appId,
+      ...(launch.groupId ? { group_id: launch.groupId } : {}),
+    });
   } catch {
     const opened = window.open(url, '_blank', 'noopener,noreferrer');
     if (!opened) {

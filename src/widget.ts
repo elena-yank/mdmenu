@@ -65,12 +65,31 @@ export const buildAppLink = (appId: number, sectionId?: string): string => {
 };
 
 /**
+ * Ссылка на внешнее мини-приложение в контексте сообщества.
+ *
+ * Формат `vk.ru/app<APP_ID>_-<GROUP_ID>` VK использует для запуска плагина
+ * внутри сообщества: клиент открывает приложение поверх страницы сообщества,
+ * а не отдельной страницей. Если приложение не добавлено в сообщество
+ * плагином, VK откроет его как обычное мини-приложение.
+ *
+ * @see https://dev.vk.com/ru/plugins/creating-and-settings
+ */
+export const buildCommunityAppLink = (appId: number, groupId: number): string =>
+  `https://vk.ru/app${appId}_-${groupId}`;
+
+/**
  * Куда ведёт плитка:
- * - плитка-приложение открывает своё мини-приложение;
+ * - плитка-приложение открывает своё мини-приложение в контексте сообщества
+ *   (`vk.ru/app<id>_-<group_id>`), чтобы VK показал его поверх страницы
+ *   сообщества, а не отдельной страницей;
  * - остальные плитки открывают наш раздел через hash (`#info`, `#team` и т.д.).
  */
-const menuItemLink = (appId: number, item: MenuItem): string =>
-  item.kind === 'app' ? item.url : buildAppLink(appId, item.id);
+const menuItemLink = (appId: number, item: MenuItem, groupId?: number): string => {
+  if (item.kind === 'app') {
+    return groupId ? buildCommunityAppLink(item.appId, groupId) : item.url;
+  }
+  return buildAppLink(appId, item.id);
+};
 
 /**
  * Картинки, загруженные в коллекцию сообщества
@@ -144,7 +163,7 @@ export const buildCommunityWidget = (
         // Показываем только названия пунктов — без подписей.
         const tile: WidgetTile = {
           title: item.title,
-          url: menuItemLink(appId, item),
+          url: menuItemLink(appId, item, groupId),
         };
         const icon = iconId(item);
         if (icon) {
@@ -160,7 +179,7 @@ export const buildCommunityWidget = (
     title: WIDGET_TITLE,
     rows: MENU_ITEMS.map((item) => ({
       title: item.title,
-      title_url: menuItemLink(appId, item),
+      title_url: menuItemLink(appId, item, groupId),
     })),
     ...footer,
   };
