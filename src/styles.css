@@ -205,9 +205,27 @@ a.modal-contact__value:hover {
   display: block;
 }
 
+/* Заголовки блоков делаем заметнее обычного текста. */
+.modal-heading {
+  margin-top: 8px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+@media (max-width: 480px) {
+  .modal-heading {
+    font-size: 20px;
+  }
+}
+
 .modal-link {
   color: var(--vkui--color_text_link);
   text-decoration: none;
+}
+
+.modal-link--bold {
+  font-weight: 700;
 }
 
 .modal-link:hover {
@@ -218,6 +236,11 @@ a.modal-contact__value:hover {
   margin: 0;
 }
 
+.modal-image__link {
+  display: block;
+  border-radius: 12px;
+}
+
 .modal-image img {
   display: block;
   width: 100%;
@@ -225,7 +248,83 @@ a.modal-contact__value:hover {
   border-radius: 12px;
 }
 
+.modal-image__link img {
+  transition: opacity 0.2s ease;
+}
+
+.modal-image__link:hover img {
+  opacity: 0.9;
+}
+
 .modal-note {
   color: var(--vkui--color_text_negative);
   font-weight: 500;
+}
+
+/* ---------- Карточки администрации ---------- */
+
+.modal-staff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+  justify-items: center;
+  align-items: start;
+}
+
+/* Одиночная карточка занимает строку целиком и стоит по центру. */
+.modal-staff--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.modal-staff__card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 260px;
+  margin: 0;
+  text-align: center;
+}
+
+/* Фотография — ссылка на тот же профиль, что и имя под ней. */
+.modal-staff__photo-link {
+  display: block;
+  border-radius: 12px;
+}
+
+.modal-staff__photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 12px;
+  transition: opacity 0.2s ease;
+}
+
+.modal-staff__photo-link:hover .modal-staff__photo,
+.modal-staff__photo-link:focus-visible .modal-staff__photo {
+  opacity: 0.9;
+}
+
+.modal-staff__caption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.modal-staff__role {
+  color: var(--vkui--color_text_primary);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.modal-staff__name {
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+@media (max-width: 480px) {
+  .modal-staff {
+    gap: 12px 10px;
+  }
 }

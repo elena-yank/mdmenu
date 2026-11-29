@@ -34,7 +34,7 @@ const renderBlocks = (blocks: ModalBlock[]) => (
           );
         case 'heading':
           return (
-            <Title key={index} level="3">
+            <Title key={index} level="2" className="modal-heading">
               {block.value}
             </Title>
           );
@@ -47,7 +47,9 @@ const renderBlocks = (blocks: ModalBlock[]) => (
                 part.type === 'link' ? (
                   <a
                     key={partIndex}
-                    className="modal-link"
+                    className={
+                      part.bold ? 'modal-link modal-link--bold' : 'modal-link'
+                    }
                     href={part.href}
                     target="_blank"
                     rel="noreferrer"
@@ -65,12 +67,24 @@ const renderBlocks = (blocks: ModalBlock[]) => (
         case 'image':
           return (
             <figure key={index} className="modal-image">
-              <img src={block.src} alt={block.alt} loading="lazy" />
+              {block.href ? (
+                <a
+                  className="modal-image__link"
+                  href={block.href}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <img src={block.src} alt={block.alt} loading="lazy" />
+                </a>
+              ) : (
+                <img src={block.src} alt={block.alt} loading="lazy" />
+              )}
             </figure>
           );
         case 'note':
           return (
             <Text key={index} className="modal-note">
+              {block.label && <strong>{block.label} </strong>}
               {block.value}
             </Text>
           );
@@ -111,6 +125,47 @@ const renderBlocks = (blocks: ModalBlock[]) => (
                     <Text className="modal-contact__value">{contact.value}</Text>
                   )}
                 </div>
+              ))}
+            </div>
+          );
+        case 'staff':
+          return (
+            <div
+              key={index}
+              className={
+                block.items.length === 1
+                  ? 'modal-staff modal-staff--single'
+                  : 'modal-staff'
+              }
+            >
+              {block.items.map((person) => (
+                <figure key={person.name} className="modal-staff__card">
+                  <a
+                    className="modal-staff__photo-link"
+                    href={person.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={person.name}
+                  >
+                    <img
+                      className="modal-staff__photo"
+                      src={person.src}
+                      alt={person.alt}
+                      loading="lazy"
+                    />
+                  </a>
+                  <figcaption className="modal-staff__caption">
+                    <Text className="modal-staff__role">{person.role}</Text>
+                    <a
+                      className="modal-link modal-staff__name"
+                      href={person.href}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {person.name}
+                    </a>
+                  </figcaption>
+                </figure>
               ))}
             </div>
           );

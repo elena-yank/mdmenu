@@ -10,25 +10,45 @@ import adminWidgetImage from '../assets/admin1.png';
 import quibblerWidgetImage from '../assets/quibbler1.png';
 import hpworldImage from '../assets/hpworld.jpg';
 import hpschoolImage from '../assets/hpschool.jpg';
+import lanaImage from '../assets/lana.jpg';
+import grifImage from '../assets/grif.jpg';
+import ravenImage from '../assets/raven.jpg';
+import pufImage from '../assets/puf.jpg';
+import slyImage from '../assets/sly.jpg';
+import designerImage from '../assets/designer.jpg';
+import zavhozImage from '../assets/zavhoz.jpg';
+import anketaImage from '../assets/anketa.jpg';
 
 /** Часть строки внутри блока `rich`: обычный текст, жирный текст или ссылка. */
 export type InlineNode =
   | { type: 'text'; value: string; bold?: boolean }
-  | { type: 'link'; value: string; href: string };
+  | { type: 'link'; value: string; href: string; bold?: boolean };
+
+/** Карточка сотрудника: фото, должность и имя со ссылкой. */
+export interface StaffCard {
+  src: string;
+  alt: string;
+  /** Должность — выводится жирным шрифтом */
+  role: string;
+  name: string;
+  href: string;
+}
 
 export type ModalBlock =
   | { type: 'lead'; value: string }
   | { type: 'heading'; value: string }
   | { type: 'text'; value: string }
   | { type: 'rich'; parts: InlineNode[] }
-  | { type: 'image'; src: string; alt: string }
-  | { type: 'note'; value: string }
+  | { type: 'image'; src: string; alt: string; href?: string }
+  | { type: 'note'; value: string; label?: string }
   | { type: 'list'; items: string[] }
   | { type: 'facts'; items: { label: string; value: string }[] }
   | {
       type: 'contacts';
       items: { label: string; value: string; href?: string }[];
-    };
+    }
+  /** Ряд карточек: один элемент — по центру, два — в две колонки. */
+  | { type: 'staff'; items: StaffCard[] };
 
 interface MenuItemBase {
   /** Уникальный id плитки */
@@ -124,18 +144,29 @@ export const MENU_ITEMS: MenuItem[] = [
         type: 'rich',
         parts: [
           { type: 'text', value: '➤ ' },
-          { type: 'text', value: 'Мир Гарри Поттера', bold: true },
+          {
+            type: 'link',
+            value: 'Мир Гарри Поттера',
+            href: 'https://vk.ru/magichogwarts_school',
+            bold: true,
+          },
           { type: 'text', value: ' — основная группа проекта.' },
         ],
       },
-      { type: 'image', src: hpworldImage, alt: 'Мир Гарри Поттера' },
+      {
+        type: 'image',
+        src: hpworldImage,
+        alt: 'Мир Гарри Поттера',
+        href: 'https://vk.ru/magichogwarts_school',
+      },
       {
         type: 'rich',
         parts: [
           { type: 'text', value: '➤ ' },
           {
-            type: 'text',
+            type: 'link',
             value: 'Школа Чародейства и Волшебства Хогвартс',
+            href: 'https://vk.ru/magichogwarts_rp',
             bold: true,
           },
           { type: 'text', value: ' — непосредственно игровая площадка.' },
@@ -145,6 +176,7 @@ export const MENU_ITEMS: MenuItem[] = [
         type: 'image',
         src: hpschoolImage,
         alt: 'Школа Чародейства и Волшебства Хогвартс',
+        href: 'https://vk.ru/magichogwarts_rp',
       },
       {
         type: 'heading',
@@ -217,8 +249,9 @@ export const MENU_ITEMS: MenuItem[] = [
       },
       {
         type: 'note',
+        label: 'Примечание.',
         value:
-          'Примечание. Администрация школы может по своему усмотрению не принять вас в игру, не сообщая причины.',
+          'Администрация школы может по своему усмотрению не принять вас в игру, не сообщая причины.',
       },
     ],
   },
@@ -249,7 +282,90 @@ export const MENU_ITEMS: MenuItem[] = [
     widgetImage: adminWidgetImage,
     accent: '#27253A',
     modalTitle: 'Администрация',
-    blocks: [{ type: 'text', value: 'привет мир' }],
+    closeLabel: '↩ ВЕРНУТЬСЯ В МЕНЮ',
+    blocks: [
+      {
+        type: 'staff',
+        items: [
+          {
+            src: lanaImage,
+            alt: 'Лана МакДауэл',
+            role: 'Основатель и директор Хогвартса:',
+            name: 'Лана МакДауэл',
+            href: 'https://vk.ru/lanamcdowel',
+          },
+        ],
+      },
+      {
+        type: 'staff',
+        items: [
+          {
+            src: grifImage,
+            alt: 'Минерва МакГонагалл',
+            role: 'Декан Гриффиндора:',
+            name: 'Минерва МакГонагалл',
+            href: 'https://vk.ru/id1086084509',
+          },
+          {
+            src: ravenImage,
+            alt: 'Филиус Флитвик',
+            role: 'Декан Когтеврана:',
+            name: 'Филиус Флитвик',
+            href: 'https://vk.ru/id778667265',
+          },
+        ],
+      },
+      {
+        type: 'staff',
+        items: [
+          {
+            src: pufImage,
+            alt: 'Помона Стебель',
+            role: 'Декан Пуффендуя:',
+            name: 'Помона Стебель',
+            href: 'https://vk.ru/id1124252902',
+          },
+          {
+            src: slyImage,
+            alt: 'Северус Снейп',
+            role: 'Декан Слизерина:',
+            name: 'Северус Снейп',
+            href: 'https://vk.ru/sevssnape',
+          },
+        ],
+      },
+      {
+        type: 'staff',
+        items: [
+          {
+            src: designerImage,
+            alt: 'Одетте Линчевски',
+            role: 'Контент-мейкер группы:',
+            name: 'Одетте Линчевски',
+            href: 'https://vk.ru/id522479471',
+          },
+        ],
+      },
+      {
+        type: 'staff',
+        items: [
+          {
+            src: zavhozImage,
+            alt: 'Гаррик Олливандер',
+            role: 'Заведующий учебной частью:',
+            name: 'Гаррик Олливандер',
+            href: 'https://vk.ru/id816701694',
+          },
+          {
+            src: anketaImage,
+            alt: 'Рейчел Агирре',
+            role: 'Анкетолог Хогвартса:',
+            name: 'Рейчел Агирре',
+            href: 'https://vk.ru/id1116628747',
+          },
+        ],
+      },
+    ],
   },
   {
     kind: 'modal',
