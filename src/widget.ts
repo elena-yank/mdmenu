@@ -65,30 +65,43 @@ export const buildAppLink = (appId: number, sectionId?: string): string => {
 };
 
 /**
- * Ссылка на внешнее мини-приложение в контексте сообщества.
+ * Ссылка на приложение в контексте сообщества.
  *
  * Формат `vk.ru/app<APP_ID>_-<GROUP_ID>` VK использует для запуска плагина
  * внутри сообщества: клиент открывает приложение поверх страницы сообщества,
  * а не отдельной страницей. Если приложение не добавлено в сообщество
  * плагином, VK откроет его как обычное мини-приложение.
  *
+ * `sectionId` передаётся параметром `ref`: VK превращает его в `vk_ref`
+ * в параметрах запуска, и приложение сразу открывает нужное модальное окно.
+ *
  * @see https://dev.vk.com/ru/plugins/creating-and-settings
  */
-export const buildCommunityAppLink = (appId: number, groupId: number): string =>
-  `https://vk.ru/app${appId}_-${groupId}`;
+export const buildCommunityAppLink = (
+  appId: number,
+  groupId: number,
+  sectionId?: string,
+): string => {
+  const base = `https://vk.ru/app${appId}_-${groupId}`;
+  return sectionId ? `${base}?ref=${encodeURIComponent(sectionId)}` : base;
+};
 
 /**
  * Куда ведёт плитка:
  * - плитка-приложение открывает своё мини-приложение в контексте сообщества
  *   (`vk.ru/app<id>_-<group_id>`), чтобы VK показал его поверх страницы
  *   сообщества, а не отдельной страницей;
- * - остальные плитки открывают наш раздел через hash (`#info`, `#team` и т.д.).
+ * - плитка-раздел тоже открывается в контексте сообщества (поверх страницы
+ *   сообщества) и передаёт раздел через `ref` — приложение сразу показывает
+ *   нужное модальное окно. Без `group_id` остаётся прямая ссылка с hash.
  */
 const menuItemLink = (appId: number, item: MenuItem, groupId?: number): string => {
   if (item.kind === 'app') {
     return groupId ? buildCommunityAppLink(item.appId, groupId) : item.url;
   }
-  return buildAppLink(appId, item.id);
+  return groupId
+    ? buildCommunityAppLink(appId, groupId, item.id)
+    : buildAppLink(appId, item.id);
 };
 
 /**
@@ -150,7 +163,8 @@ export const buildCommunityWidget = (
 ): CommunityWidgetData => {
   const footer = {
     more: 'Открыть меню',
-    more_url: buildAppLink(appId),
+    // В контексте сообщества футер открывает приложение поверх его страницы.
+    more_url: groupId ? buildCommunityAppLink(appId, groupId) : buildAppLink(appId),
   };
 
   if (type === 'tiles') {
@@ -198,13 +212,24 @@ export const buildWidgetCode = (
 
 /**
  * Достаёт id раздела из адреса страницы.
- * Виджет ведёт на `https://vk.com/app<id>#<section>`, а VK открывает приложение
- * с этим hash — по нему сразу открываем нужное модальное окно.
+ *
+ * Виджет ведёт на `vk.ru/app<id>_-<group>?ref=<section>`: VK превращает `ref`
+ * в параметр запуска `vk_ref`, поэтому раздел читаем из него. Дополнительно
+ * поддерживаем hash (`#info`) и `?section=info` — они удобны при локальной
+ * проверке и в прямой ссылке на приложение.
  */
 export const getSectionFromLocation = (): string | null => {
+  const params = new URLSearchParams(window.location.search);
+
+  const fromRef = params.get('vk_ref') ?? params.get('ref');
+  if (fromRef) {
+    return fromRef;
+  }
+
   const hash = window.location.hash.replace(/^#\/?/, '');
   if (hash) {
     return hash;
   }
-  return new URLSearchParams(window.location.search).get('section');
+
+  return params.get('section');
 };
