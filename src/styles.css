@@ -261,6 +261,101 @@ a.modal-contact__value:hover {
   font-weight: 500;
 }
 
+/* ---------- Размеченный текст из визуального редактора ---------- */
+
+.modal-html {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.modal-html p,
+.modal-html h1,
+.modal-html h2,
+.modal-html h3,
+.modal-html h4,
+.modal-html ul,
+.modal-html ol,
+.modal-html figure,
+.modal-html blockquote,
+.modal-html pre {
+  margin: 0;
+}
+
+.modal-html h1 {
+  font-size: 26px;
+  line-height: 1.25;
+}
+
+.modal-html h2 {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.modal-html h3 {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.modal-html ul,
+.modal-html ol {
+  padding-left: 22px;
+}
+
+.modal-html ul {
+  list-style: disc;
+}
+
+.modal-html ol {
+  list-style: decimal;
+}
+
+.modal-html li + li {
+  margin-top: 4px;
+}
+
+.modal-html a {
+  color: var(--vkui--color_text_link);
+  text-decoration: none;
+}
+
+.modal-html a:hover {
+  text-decoration: underline;
+}
+
+.modal-html img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.modal-html figure {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.modal-html figcaption {
+  color: var(--vkui--color_text_secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.modal-html blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--vkui--color_background_secondary);
+  color: var(--vkui--color_text_secondary);
+}
+
+@media (max-width: 480px) {
+  .modal-html h2 {
+    font-size: 20px;
+  }
+}
+
 /* ---------- Карточки администрации ---------- */
 
 .modal-staff {
@@ -410,14 +505,44 @@ a.modal-contact__value:hover {
   margin-left: 36px;
 }
 
+/* Заголовок подраздела оформлен как кнопка: отдельная «плашка» с рамкой,
+   тенью и реакцией на наведение/нажатие; название по центру. */
 .modal-section__summary {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 16px;
-  font-weight: 600;
+  justify-content: center;
+  margin: 6px;
+  padding: 12px 44px;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  border-radius: 10px;
+  background: var(--vkui--color_background_content);
+  color: var(--vkui--color_text_primary);
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
   cursor: pointer;
   list-style: none;
+  user-select: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  transition:
+    box-shadow 0.15s ease,
+    filter 0.15s ease,
+    transform 0.08s ease;
+}
+
+.modal-section__summary:hover {
+  filter: brightness(0.97);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+}
+
+.modal-section__summary:active {
+  transform: scale(0.995);
+}
+
+.modal-section__summary:focus-visible {
+  outline: 2px solid var(--vkui--color_text_link);
+  outline-offset: 2px;
 }
 
 .modal-section__summary::-webkit-details-marker {
@@ -426,20 +551,24 @@ a.modal-contact__value:hover {
 
 .modal-section__summary::before {
   content: '▸';
+  position: absolute;
+  top: 50%;
+  left: 16px;
   display: inline-block;
   color: var(--vkui--color_text_link);
+  transform: translateY(-50%);
   transition: transform 0.15s ease;
 }
 
 .modal-section[open] > .modal-section__summary::before {
-  transform: rotate(90deg);
+  transform: translateY(-50%) rotate(90deg);
 }
 
 .modal-section__body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 0 16px 14px;
+  padding: 2px 16px 14px;
 }
 
 .modal-section__text {
@@ -719,6 +848,203 @@ a.modal-contact__value:hover {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;
+}
+
+.admin-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.admin-panel__head .admin-panel__title {
+  margin: 0;
+}
+
+/* ---------- Визуальный редактор текста ---------- */
+
+.admin-mode-switch {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid #33404f;
+  border-radius: 999px;
+  background: #0e141b;
+}
+
+.admin-mode-switch__btn {
+  padding: 6px 12px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #9aa7ba;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.admin-mode-switch__btn--active {
+  background: #2f6fed;
+  color: #fff;
+  font-weight: 600;
+}
+
+.admin-rte {
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+  border: 1px solid #33404f;
+  border-radius: 12px;
+  background: #0e141b;
+  overflow: hidden;
+}
+
+.admin-rte__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-bottom: 1px solid #26303f;
+  background: #151c26;
+}
+
+.admin-rte__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
+  border-right: 1px solid #26303f;
+}
+
+.admin-rte__group:last-child {
+  padding-right: 0;
+  border-right: none;
+}
+
+.admin-rte__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid #33404f;
+  border-radius: 7px;
+  background: #1d2531;
+  color: #e8ecf3;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.admin-rte__btn:hover {
+  background: #26303f;
+}
+
+.admin-rte__btn--bold {
+  font-weight: 800;
+}
+
+.admin-rte__btn--italic {
+  font-style: italic;
+}
+
+.admin-rte__btn--underline {
+  text-decoration: underline;
+}
+
+.admin-rte__select {
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 1px solid #33404f;
+  border-radius: 7px;
+  background: #1d2531;
+  color: #e8ecf3;
+  font-size: 12px;
+}
+
+.admin-rte__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #9aa7ba;
+  font-size: 12px;
+}
+
+.admin-rte__swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #33404f;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.admin-rte__swatch:hover {
+  box-shadow: 0 0 0 2px rgba(47, 111, 237, 0.55);
+}
+
+.admin-rte__area {
+  padding: 16px;
+  background: #fff;
+  color: #111;
+  font-size: 15px;
+  line-height: 1.55;
+  overflow: auto;
+  outline: none;
+}
+
+.admin-rte__area:empty::before {
+  content: attr(data-placeholder);
+  color: #9aa7ba;
+  pointer-events: none;
+}
+
+.admin-rte__area h1 {
+  font-size: 26px;
+}
+
+.admin-rte__area h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+}
+
+.admin-rte__area h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.admin-rte__area p {
+  margin: 0 0 10px;
+}
+
+.admin-rte__area ul,
+.admin-rte__area ol {
+  margin: 0 0 10px;
+  padding-left: 22px;
+}
+
+.admin-rte__area img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+
+.admin-rte__area a {
+  color: #2f6fed;
+}
+
+.admin-rte__area blockquote {
+  margin: 0 0 10px;
+  padding-left: 12px;
+  border-left: 3px solid #ccd4e0;
+  color: #5b6472;
+}
+
+.admin-rte__area:focus {
+  box-shadow: inset 0 0 0 2px rgba(47, 111, 237, 0.35);
 }
 
 .admin__preview {

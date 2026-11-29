@@ -12,11 +12,13 @@ import {
 } from './AdminFields';
 import { AttachmentsEditor, createAttachment } from './AttachmentsEditor';
 import { SectionsEditor, createSectionNode } from './SectionsEditor';
+import { RichTextEditor } from './RichTextEditor';
 
 export const BLOCK_LABELS: Record<ModalBlock['type'], string> = {
   lead: 'Вводный абзац',
   heading: 'Подзаголовок',
   text: 'Абзац текста',
+  html: 'Текст с форматированием',
   rich: 'Строка со ссылками',
   image: 'Изображение',
   note: 'Примечание',
@@ -47,6 +49,8 @@ export const createBlock = (type: ModalBlock['type']): ModalBlock => {
       return { type, value: '' };
     case 'text':
       return { type, value: '' };
+    case 'html':
+      return { type, html: '' };
     case 'rich':
       return { type, parts: [{ type: 'text', value: '' }] };
     case 'image':
@@ -239,6 +243,24 @@ const BlockFields = ({
   onChange: (block: ModalBlock) => void;
 }) => {
   switch (block.type) {
+    case 'html':
+      return (
+        <>
+          <p className="admin-hint">
+            Сплошной текст: выделяйте фрагменты и оформляйте их кнопками на
+            панели — жирный, курсив, ссылки, картинки, списки.
+          </p>
+          <RichTextEditor
+            value={block.html}
+            onChange={(html) => onChange({ ...block, html })}
+          />
+          <StyleControls
+            style={block.style}
+            onChange={(style) => onChange({ ...block, style })}
+          />
+        </>
+      );
+
     case 'lead':
     case 'heading':
     case 'text':

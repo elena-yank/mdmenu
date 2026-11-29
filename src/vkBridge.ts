@@ -53,6 +53,56 @@ export const initVk = async (): Promise<VkUser | null> => {
   }
 };
 
+/** Событие навигации/видимости мини-приложения. */
+export type AppNavigationEvent =
+  | { type: 'hide' }
+  | { type: 'restore' }
+  | { type: 'fragment'; location?: string };
+
+/**
+ * Подписка на события VK, которые помогают не «залипать» на ранее открытом
+ * окне:
+ * - `VKWebAppViewHide` / `VKWebAppViewRestore` — виджет закрыли и снова
+ *   открыли (в мобильных клиентах WebView при этом не перезагружается);
+ * - `VKWebAppChangeFragment` — клиент сменил фрагмент адреса без перезагрузки
+ *   страницы (например, пользователь нажал другую плитку виджета).
+ *
+ * Возвращает функцию отписки.
+ */
+export const subscribeNavigation = (
+  handler: (event: AppNavigationEvent) => void,
+): (() => void) => {
+  const listener: Parameters<typeof bridge.subscribe>[0] = (event) => {
+    const detail = event.detail as {
+      type?: string;
+      data?: { location?: unknown };
+    };
+
+    switch (detail.type) {
+      case 'VKWebAppViewHide':
+        handler({ type: 'hide' });
+        break;
+      case 'VKWebAppViewRestore':
+        handler({ type: 'restore' });
+        break;
+      case 'VKWebAppChangeFragment':
+        handler({
+          type: 'fragment',
+          location:
+            typeof detail.data?.location === 'string'
+              ? detail.data.location
+              : undefined,
+        });
+        break;
+      default:
+        break;
+    }
+  };
+
+  bridge.subscribe(listener);
+  return () => bridge.unsubscribe(listener);
+};
+
 /**
  * Подписка на изменение темы VK.
  * Возвращает функцию отписки.

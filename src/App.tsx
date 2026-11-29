@@ -11,11 +11,13 @@ import {
   installCommunityWidget,
   openVkApp,
   openVkLink,
+  subscribeNavigation,
   updateCommunityWidget,
 } from './vkBridge';
 import {
   DEFAULT_WIDGET_TYPE,
   getSectionFromLocation,
+  getSectionFromUrl,
   normalizeSectionId,
 } from './widget';
 import { AdminEditor } from './admin/AdminEditor';
@@ -46,11 +48,21 @@ export const App = () => {
   // Виджет сообщества ведёт на vk.ru/app<id>_-<group>#<раздел> — VK передаёт
   // фрагмент в параметре запуска `hash`, по нему сразу открываем нужное окно.
   useEffect(() => {
+    const isKnownSection = (value: string | null): value is string =>
+      Boolean(value) && MODAL_IDS.has(value as string);
+
+    /** Открывает раздел, если он известен; иначе состояние не меняется. */
     const openSection = (raw: string | null) => {
       const section = normalizeSectionId(raw);
-      if (section && MODAL_IDS.has(section)) {
+      if (isKnownSection(section)) {
         setActiveModal(section);
       }
+    };
+
+    /** Открывает раздел или закрывает окно, если раздела нет. */
+    const applySection = (raw: string | null) => {
+      const section = normalizeSectionId(raw);
+      setActiveModal(isKnownSection(section) ? section : null);
     };
 
     const openSectionFromLocation = () => openSection(getSectionFromLocation());
@@ -72,10 +84,78 @@ export const App = () => {
       }, delay),
     );
 
-    window.addEventListener('hashchange', openSectionFromLocation);
+    // Смена hash без перезагрузки: если в адресе больше нет раздела
+    // (например, открыли меню), закрываем ранее открытое окно.
+    const handleHashChange = () => applySection(getSectionFromLocation());
+    window.addEventListener('hashchange', handleHashChange);
+
+    /**
+     * На телефоне клиент VK не уничтожает WebView при закрытии виджета,
+     * поэтому React-состояние (открытое окно) переживает закрытие. Сбрасываем
+     * его, чтобы при следующем запуске открывался раздел, на который нажали.
+     */
+    const isMobileClient = () =>
+      window.matchMedia('(pointer: coarse)').matches ||
+      window.matchMedia('(max-width: 767px)').matches;
+
+    /** Закрывает окно и заново определяет раздел из параметров запуска. */
+    const resetToLaunchSection = () => {
+      setActiveModal(null);
+      openSectionFromLocation();
+      openSectionFromVk();
+    };
+
+    const handleHide = () => {
+      if (isMobileClient()) {
+        setActiveModal(null);
+      }
+    };
+
+    const handleRestore = () => {
+      if (isMobileClient()) {
+        resetToLaunchSection();
+      }
+    };
+
+    // События браузера: сворачивание вкладки и возврат из bfcache.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        handleHide();
+      } else {
+        handleRestore();
+      }
+    };
+    const handlePageHide = () => handleHide();
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        handleRestore();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handlePageShow);
+
+    // События VK Bridge: приложение скрыли/восстановили или сменили фрагмент.
+    const unsubscribeNavigation = subscribeNavigation((event) => {
+      if (event.type === 'fragment') {
+        applySection(getSectionFromUrl(event.location));
+        return;
+      }
+      if (event.type === 'hide') {
+        handleHide();
+        return;
+      }
+      handleRestore();
+    });
+
     return () => {
       retries.forEach((timer) => window.clearTimeout(timer));
-      window.removeEventListener('hashchange', openSectionFromLocation);
+      window.removeEventListener('hashchange', handleHashChange);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handlePageShow);
+      unsubscribeNavigation();
     };
   }, []);
 

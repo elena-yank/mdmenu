@@ -327,3 +327,45 @@ export const getSectionFromLocation = (): string | null => {
 
   return null;
 };
+
+/**
+ * Достаёт id раздела из произвольного адреса.
+ *
+ * Нужен для события `VKWebAppChangeFragment`: VK присылает новый `location`
+ * (полный URL, путь или просто `#раздел`) без перезагрузки страницы.
+ * Поддерживает и полный адрес, и строку параметров запуска.
+ */
+export const getSectionFromUrl = (
+  rawLocation: string | null | undefined,
+): string | null => {
+  if (!rawLocation) {
+    return null;
+  }
+
+  const direct = normalizeSectionId(rawLocation);
+  if (direct && KNOWN_SECTION_IDS.has(direct)) {
+    return direct;
+  }
+
+  try {
+    const url = new URL(rawLocation, window.location.href);
+    const candidates = [
+      url.searchParams.get('hash'),
+      url.searchParams.get('section'),
+      url.searchParams.get('vk_ref'),
+      url.searchParams.get('ref'),
+      url.hash,
+    ];
+
+    for (const candidate of candidates) {
+      const section = normalizeSectionId(candidate);
+      if (section && KNOWN_SECTION_IDS.has(section)) {
+        return section;
+      }
+    }
+  } catch {
+    // Некорректный адрес — остаётся только прямое значение выше.
+  }
+
+  return direct;
+};

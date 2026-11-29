@@ -7,6 +7,7 @@ import type {
   SectionImage,
   SectionNode,
 } from '../data/menu';
+import { sanitizeHtml } from '../data/html';
 
 /** Превращает объект оформления из редактора в инлайн-стили React. */
 export const styleToCss = (style?: BlockStyle): CSSProperties | undefined => {
@@ -209,6 +210,15 @@ export const ModalBlocks = ({ blocks }: { blocks: ModalBlock[] }) => (
             <p key={index} className="modal-rich" style={css}>
               {block.parts.map(renderInline)}
             </p>
+          );
+        case 'html':
+          return (
+            <div
+              key={index}
+              className="modal-html"
+              style={css}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.html) }}
+            />
           );
         case 'image':
           return (

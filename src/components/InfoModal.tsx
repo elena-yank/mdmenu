@@ -35,6 +35,11 @@ export const InfoModal = ({ activeModal, onClose }: InfoModalProps) => {
             key={item.id}
             id={item.id}
             onClose={onClose}
+            // На телефоне VKUI по умолчанию открывает окно на 75% высоты и
+            // разрешает развернуть его свайпом. В WebView ВК жест срабатывает
+            // ненадёжно, поэтому сразу раскрываем окно на весь экран — контент
+            // при этом становится прокручиваемым.
+            settlingHeight={100}
             header={
               <ModalPageHeader
                 after={

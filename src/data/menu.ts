@@ -125,6 +125,12 @@ export type ModalBlock =
   | { type: 'lead'; value: string; style?: BlockStyle }
   | { type: 'heading'; value: string; style?: BlockStyle }
   | { type: 'text'; value: string; style?: BlockStyle }
+  /**
+   * Произвольный HTML из визуального редактора админки: сплошной текст,
+   * в котором уже размечены жирный, курсив, ссылки, картинки и т.д.
+   * Перед выводом HTML очищается (см. `sanitizeHtml` в `data/html.ts`).
+   */
+  | { type: 'html'; html: string; style?: BlockStyle }
   | { type: 'rich'; parts: InlineNode[]; style?: BlockStyle }
   | {
       type: 'image';

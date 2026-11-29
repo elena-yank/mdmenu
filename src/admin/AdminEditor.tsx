@@ -22,9 +22,11 @@ import {
 } from '../data/linkStore';
 import type { EditableTileId, TileLink, TileLinksMap } from '../data/linkStore';
 import { ensurePublished, publishContent } from '../data/remoteContent';
+import { blocksToHtml } from '../data/html';
 import { ModalBlocks } from '../components/ModalBlocks';
 import { AdminGate } from './AdminGate';
 import { BlockEditor } from './BlockEditor';
+import { RichTextEditor } from './RichTextEditor';
 import { Field, TextInput } from './AdminFields';
 
 type EditorTab = EditableModalId | 'links';
@@ -56,6 +58,9 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
+  // Для страницы «Информация» по умолчанию открыт визуальный редактор,
+  // как в текстовом процессоре; можно переключиться на структурные блоки.
+  const [infoMode, setInfoMode] = useState<'visual' | 'blocks'>('visual');
 
   // Сервер прислал новую версию (например, правки с другого устройства),
   // а несохранённых изменений нет — подхватываем её в черновик.
@@ -76,6 +81,14 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
   const active: ModalContent | null = activeModalId
     ? draft[activeModalId]
     : null;
+  const isInfoTab = activeModalId === 'info';
+  // Если содержимое уже сохранено как единый HTML — берём его как есть,
+  // иначе конвертируем структурные блоки, чтобы показать их в редакторе.
+  const infoHtml = active
+    ? active.blocks.length === 1 && active.blocks[0].type === 'html'
+      ? active.blocks[0].html
+      : blocksToHtml(active.blocks)
+    : '';
 
   const updateActive = (updater: (content: ModalContent) => ModalContent) => {
     if (!activeModalId) {
@@ -194,11 +207,6 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
       <header className="admin__header">
         <div>
           <h1 className="admin__title">Редактор содержимого</h1>
-          <p className="admin__subtitle">
-            Окна «Информация», «Администрация», «Придира» и ссылки плиток.
-            Правки публикуются на сервер и сразу появляются во всех клиентах,
-            включая приложение ВК.
-          </p>
         </div>
         <a className="admin-btn" href={import.meta.env.BASE_URL}>
           ← В меню
@@ -311,13 +319,63 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
               </section>
 
               <section className="admin-panel">
-                <h2 className="admin-panel__title">Блоки содержимого</h2>
-                <BlockEditor
-                  blocks={active.blocks}
-                  onChange={(blocks) =>
-                    updateActive((content) => ({ ...content, blocks }))
-                  }
-                />
+                <div className="admin-panel__head">
+                  <h2 className="admin-panel__title">Содержимое</h2>
+                  {isInfoTab ? (
+                    <div className="admin-mode-switch">
+                      <button
+                        type="button"
+                        className={
+                          infoMode === 'visual'
+                            ? 'admin-mode-switch__btn admin-mode-switch__btn--active'
+                            : 'admin-mode-switch__btn'
+                        }
+                        onClick={() => setInfoMode('visual')}
+                      >
+                        Визуальный редактор
+                      </button>
+                      <button
+                        type="button"
+                        className={
+                          infoMode === 'blocks'
+                            ? 'admin-mode-switch__btn admin-mode-switch__btn--active'
+                            : 'admin-mode-switch__btn'
+                        }
+                        onClick={() => setInfoMode('blocks')}
+                      >
+                        Блоки
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+
+                {isInfoTab && infoMode === 'visual' ? (
+                  <>
+                    <p className="admin-hint">
+                      Пишите как в обычном текстовом редакторе: выделяйте
+                      фрагменты и применяйте жирный, курсив, ссылки, картинки,
+                      списки и выравнивание. При первом изменении содержимое
+                      сохранится единым размеченным текстом.
+                    </p>
+                    <RichTextEditor
+                      value={infoHtml}
+                      onChange={(html) =>
+                        updateActive((content) => ({
+                          ...content,
+                          blocks: [{ type: 'html', html }],
+                        }))
+                      }
+                      placeholder="Текст страницы «Информация»…"
+                    />
+                  </>
+                ) : (
+                  <BlockEditor
+                    blocks={active.blocks}
+                    onChange={(blocks) =>
+                      updateActive((content) => ({ ...content, blocks }))
+                    }
+                  />
+                )}
               </section>
             </>
           ) : (
