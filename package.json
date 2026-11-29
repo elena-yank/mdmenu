@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "start": "node server/index.mjs",
+    "server": "node server/index.mjs",
     "widget:icons": "node scripts/upload-widget-icons.mjs"
   },
   "dependencies": {

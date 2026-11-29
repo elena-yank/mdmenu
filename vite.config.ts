@@ -7,15 +7,27 @@ import react from '@vitejs/plugin-react';
 //
 // Приложение опубликовано по адресу https://quidditch.aurorhq.ru/worldmenu,
 // поэтому все ссылки на ассеты в сборке должны начинаться с /worldmenu/.
+// API содержимого живёт в `server/index.mjs` (порт 8080 по умолчанию).
+// В dev/preview проксируем его, чтобы админка могла публиковать правки
+// так же, как в production за внешним nginx.
+const apiProxy = {
+  '/worldmenu/api': {
+    target: 'http://127.0.0.1:8080',
+    changeOrigin: true,
+  },
+};
+
 export default defineConfig({
   base: '/worldmenu/',
   plugins: [react()],
   server: {
     host: true,
     port: 5173,
+    proxy: apiProxy,
   },
   preview: {
     host: true,
     port: 4173,
+    proxy: apiProxy,
   },
 });

@@ -1175,6 +1175,30 @@ a.modal-contact__value:hover {
   gap: 10px;
 }
 
+.admin-rows__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-rows__title {
+  color: #b9c4d3;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.admin-rows__add {
+  align-self: center;
+}
+
+.admin-row__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .admin-row {
   display: flex;
   flex-direction: column;

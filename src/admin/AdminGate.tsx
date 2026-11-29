@@ -3,7 +3,11 @@ import type { FormEvent } from 'react';
 import { isPasswordCheckSupported, verifyPassword } from './password';
 
 /** Экран ввода пароля перед редактором. */
-export const AdminGate = ({ onUnlock }: { onUnlock: () => void }) => {
+export const AdminGate = ({
+  onUnlock,
+}: {
+  onUnlock: (password: string) => void;
+}) => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -19,8 +23,9 @@ export const AdminGate = ({ onUnlock }: { onUnlock: () => void }) => {
     const ok = await verifyPassword(password);
     setChecking(false);
     if (ok) {
+      // Пароль нужен и серверу: он проверяет его при публикации содержимого.
+      onUnlock(password);
       setPassword('');
-      onUnlock();
     } else {
       setError('Неверный пароль. Попробуйте ещё раз.');
     }

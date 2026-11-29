@@ -6,6 +6,7 @@ import './styles.css';
 import { App } from './App';
 import { initVk, subscribeAppearance } from './vkBridge';
 import type { Appearance } from './vkBridge';
+import { startContentSync } from './data/remoteContent';
 
 /**
  * Корневой компонент: провайдеры VKUI + инициализация vk-bridge.
@@ -17,8 +18,17 @@ const Root = () => {
     // VKWebAppInit обязателен для мини-приложения
     void initVk();
 
+    // Содержимое окон берём с сервера, чтобы правки из админки приходили
+    // во все клиенты (включая WebView ВК), а не жили в одном браузере.
+    const stopContentSync = startContentSync();
+
     // Следим за темой оформления VK (светлая/тёмная)
-    return subscribeAppearance(setAppearance);
+    const unsubscribeAppearance = subscribeAppearance(setAppearance);
+
+    return () => {
+      stopContentSync();
+      unsubscribeAppearance();
+    };
   }, []);
 
   return (

@@ -10,3 +10,14 @@ services:
       # https://<домен>/worldmenu/ на http://127.0.0.1:8087/worldmenu/.
       # Если нужен прямой доступ по сети — замените на '8087:80'.
       - '127.0.0.1:8087:80'
+    volumes:
+      # Опубликованное содержимое (content + links). Без тома правки
+      # админки пропадут при пересборке контейнера.
+      - worldmenu-data:/app/data
+    # environment:
+    #   # Необязательно: пароль в открытом виде вместо PBKDF2-хеша
+    #   # из admin-password.json. Обычно не нужен.
+    #   ADMIN_PASSWORD: ''
+
+volumes:
+  worldmenu-data:

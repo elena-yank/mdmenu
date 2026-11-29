@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   EDITABLE_MODAL_IDS,
   MODAL_LABELS,
@@ -21,6 +21,7 @@ import {
   useTileLinks,
 } from '../data/linkStore';
 import type { EditableTileId, TileLink, TileLinksMap } from '../data/linkStore';
+import { ensurePublished, publishContent } from '../data/remoteContent';
 import { ModalBlocks } from '../components/ModalBlocks';
 import { AdminGate } from './AdminGate';
 import { BlockEditor } from './BlockEditor';
@@ -43,7 +44,7 @@ const clone = <T,>(value: T): T =>
     ? structuredClone(value)
     : (JSON.parse(JSON.stringify(value)) as T);
 
-const EditorScreen = () => {
+const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
   const published = useContent();
   const publishedLinks = useTileLinks();
   const [draft, setDraft] = useState<ContentMap>(() => clone(published));
@@ -53,7 +54,23 @@ const EditorScreen = () => {
   const [activeTab, setActiveTab] = useState<EditorTab>('info');
   const [status, setStatus] = useState<Status | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
+
+  // Сервер прислал новую версию (например, правки с другого устройства),
+  // а несохранённых изменений нет — подхватываем её в черновик.
+  useEffect(() => {
+    if (!dirty) {
+      setDraft(clone(published));
+      setLinkDraft(clone(publishedLinks));
+    }
+  }, [published, publishedLinks, dirty]);
+
+  // Первый вход в админку после появления серверного хранения: если на
+  // сервере ещё пусто, публикуем правки, сохранённые в этом браузере.
+  useEffect(() => {
+    void ensurePublished(adminPassword);
+  }, [adminPassword]);
 
   const activeModalId = activeTab === 'links' ? null : activeTab;
   const active: ModalContent | null = activeModalId
@@ -82,25 +99,34 @@ const EditorScreen = () => {
     setDirty(true);
   };
 
-  const handleSave = () => {
-    const contentResult = saveContent(draft);
-    const linksResult = saveLinks(linkDraft);
-
-    if (contentResult.ok && linksResult.ok) {
-      setStatus({ kind: 'ok', text: 'Содержимое сохранено.' });
-      setDirty(false);
-    } else {
-      setStatus({
-        kind: 'error',
-        text:
-          contentResult.error ??
-          linksResult.error ??
-          'Не удалось сохранить изменения.',
-      });
+  const handleSave = async () => {
+    if (saving) {
+      return;
     }
+    setSaving(true);
+    const result = await publishContent(draft, linkDraft, adminPassword);
+    setSaving(false);
+
+    if (result.ok) {
+      setStatus({
+        kind: 'ok',
+        text: 'Содержимое опубликовано — изменения придут во все клиенты, включая приложение ВК.',
+      });
+      setDirty(false);
+      return;
+    }
+
+    // Сервер недоступен: сохраняем в локальный кеш, чтобы не потерять правки.
+    if (result.offline) {
+      saveContent(draft);
+      saveLinks(linkDraft);
+      setDirty(false);
+    }
+
+    setStatus({ kind: 'error', text: result.error });
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     if (
       !window.confirm(
         'Сбросить все правки и вернуть содержимое и ссылки, описанные в коде?',
@@ -113,7 +139,16 @@ const EditorScreen = () => {
     setDraft(clone(content));
     setLinkDraft(clone(links));
     setDirty(false);
-    setStatus({ kind: 'ok', text: 'Правки сброшены.' });
+
+    const result = await publishContent(content, links, adminPassword);
+    setStatus(
+      result.ok
+        ? { kind: 'ok', text: 'Правки сброшены и опубликованы.' }
+        : {
+            kind: 'error',
+            text: `Правки сброшены локально. ${result.error}`,
+          },
+    );
   };
 
   const handleExport = () => {
@@ -161,8 +196,8 @@ const EditorScreen = () => {
           <h1 className="admin__title">Редактор содержимого</h1>
           <p className="admin__subtitle">
             Окна «Информация», «Администрация», «Придира» и ссылки плиток.
-            Правки сохраняются в этом браузере; для переноса используйте экспорт
-            и импорт JSON.
+            Правки публикуются на сервер и сразу появляются во всех клиентах,
+            включая приложение ВК.
           </p>
         </div>
         <a className="admin-btn" href={import.meta.env.BASE_URL}>
@@ -192,12 +227,16 @@ const EditorScreen = () => {
           <button
             type="button"
             className="admin-btn admin-btn--primary"
-            onClick={handleSave}
-            disabled={!dirty}
+            onClick={() => void handleSave()}
+            disabled={!dirty || saving}
           >
-            {dirty ? 'Сохранить *' : 'Сохранить'}
+            {saving ? 'Публикуем…' : dirty ? 'Сохранить *' : 'Сохранить'}
           </button>
-          <button type="button" className="admin-btn" onClick={handleReset}>
+          <button
+            type="button"
+            className="admin-btn"
+            onClick={() => void handleReset()}
+          >
             Сбросить
           </button>
           <button type="button" className="admin-btn" onClick={handleExport}>
@@ -372,11 +411,11 @@ const EditorScreen = () => {
  * не хранится.
  */
 export const AdminEditor = () => {
-  const [unlocked, setUnlocked] = useState(false);
+  const [password, setPassword] = useState<string | null>(null);
 
-  return unlocked ? (
-    <EditorScreen />
+  return password ? (
+    <EditorScreen adminPassword={password} />
   ) : (
-    <AdminGate onUnlock={() => setUnlocked(true)} />
+    <AdminGate onUnlock={setPassword} />
   );
 };

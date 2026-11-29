@@ -2,23 +2,25 @@
  * Проверка пароля администратора.
  *
  * В коде НЕТ самого пароля — хранится только соль и результат
- * PBKDF2-HMAC-SHA256. Проверка выполняется в браузере через Web Crypto,
- * поэтому даже зная хеш восстановить пароль перебором крайне дорого.
+ * PBKDF2-HMAC-SHA256 (в `admin-password.json`). Проверка выполняется
+ * в браузере через Web Crypto, поэтому даже зная хеш восстановить пароль
+ * перебором крайне дорого.
  *
- * Важно: это защита клиентского интерфейса, а не серверная авторизация.
- * Любой, у кого есть доступ к исходникам мини-приложения, теоретически
- * может обойти проверку и открыть редактор. Если понадобится настоящая
- * защита контента на сервере — вынесите проверку и хранение контента в API.
+ * Тот же файл читает сервер ([`server/index.mjs`](server/index.mjs)) и
+ * проверяет пароль при публикации содержимого, так что правки не может
+ * сохранить посторонний, даже если обойдёт клиентскую проверку.
  */
 
+import passwordConfig from '../../admin-password.json';
+
 /** Соль в base64 (16 случайных байт). */
-const SALT_BASE64 = 'LlCjRfvdIQslDXn6+idRxg==';
+const SALT_BASE64 = passwordConfig.salt;
 
 /** Количество итераций PBKDF2. */
-const ITERATIONS = 210000;
+const ITERATIONS = passwordConfig.iterations;
 
 /** Ожидаемый ключ PBKDF2 (32 байта) в base64. */
-const HASH_BASE64 = 'JGzxUeJrv9XLhUJNL+KIvmtuwl94tBlQre0s6dUoFpk=';
+const HASH_BASE64 = passwordConfig.hash;
 
 const base64ToArrayBuffer = (value: string): ArrayBuffer => {
   const binary = atob(value);

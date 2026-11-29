@@ -18,6 +18,14 @@ export const createSectionRow = (): SectionRow => ({
   left: { src: '', alt: '' },
 });
 
+/** Копия строки с новым id — для кнопки «Дублировать». */
+const cloneSectionRow = (row: SectionRow): SectionRow => ({
+  ...row,
+  id: uid(),
+  left: { ...row.left },
+  right: row.right ? { ...row.right } : undefined,
+});
+
 interface SectionNodeEditorProps {
   node: SectionNode;
   depth: number;
@@ -29,12 +37,22 @@ interface SectionNodeEditorProps {
 
 const SectionRowEditor = ({
   row,
+  index,
+  total,
   onChange,
   onDelete,
+  onDuplicate,
+  onMoveUp,
+  onMoveDown,
 }: {
   row: SectionRow;
+  index: number;
+  total: number;
   onChange: (row: SectionRow) => void;
   onDelete: () => void;
+  onDuplicate: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
 }) => {
   const update = (patch: Partial<SectionRow>) => onChange({ ...row, ...patch });
   const updateLeft = (patch: Partial<SectionRow['left']>) =>
@@ -48,14 +66,46 @@ const SectionRowEditor = ({
   return (
     <div className="admin-row">
       <div className="admin-row__head">
-        <span className="admin-row__badge">Строка таблицы: 2 колонки</span>
-        <button
-          type="button"
-          className="admin-btn admin-btn--ghost admin-btn--small"
-          onClick={onDelete}
-        >
-          Удалить строку
-        </button>
+        <span className="admin-row__badge">
+          Строка {index + 1} из {total}
+        </span>
+        <div className="admin-row__tools">
+          {onMoveUp ? (
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost admin-btn--small"
+              onClick={onMoveUp}
+              title="Переместить выше"
+            >
+              ↑
+            </button>
+          ) : null}
+          {onMoveDown ? (
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost admin-btn--small"
+              onClick={onMoveDown}
+              title="Переместить ниже"
+            >
+              ↓
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            onClick={onDuplicate}
+            title="Добавить копию этой строки"
+          >
+            Дублировать
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            onClick={onDelete}
+          >
+            Удалить
+          </button>
+        </div>
       </div>
 
       <div className="admin-row__grid">
@@ -242,22 +292,62 @@ const SectionNodeEditor = ({
         </button>
       </div>
 
-      {rows.length > 0 ? (
-        <div className="admin-rows">
-          {rows.map((row, index) => (
-            <SectionRowEditor
-              key={row.id}
-              row={row}
-              onChange={(next) =>
-                update({ rows: rows.map((item, i) => (i === index ? next : item)) })
-              }
-              onDelete={() =>
-                update({ rows: rows.filter((_, i) => i !== index) })
-              }
-            />
-          ))}
+      <div className="admin-rows">
+        <div className="admin-rows__head">
+          <span className="admin-rows__title">
+            Таблица · строк: {rows.length}
+          </span>
+          <button
+            type="button"
+            className="admin-btn admin-btn--small"
+            onClick={() => update({ rows: [...rows, createSectionRow()] })}
+          >
+            + Добавить строку
+          </button>
         </div>
-      ) : null}
+
+        {rows.map((row, index) => (
+          <SectionRowEditor
+            key={row.id}
+            row={row}
+            index={index}
+            total={rows.length}
+            onChange={(next) =>
+              update({ rows: rows.map((item, i) => (i === index ? next : item)) })
+            }
+            onDuplicate={() =>
+              update({
+                rows: [
+                  ...rows.slice(0, index + 1),
+                  cloneSectionRow(row),
+                  ...rows.slice(index + 1),
+                ],
+              })
+            }
+            onMoveUp={
+              index > 0
+                ? () => update({ rows: swap(rows, index, index - 1) })
+                : undefined
+            }
+            onMoveDown={
+              index < rows.length - 1
+                ? () => update({ rows: swap(rows, index, index + 1) })
+                : undefined
+            }
+            onDelete={() =>
+              update({ rows: rows.filter((_, i) => i !== index) })
+            }
+          />
+        ))}
+
+        <button
+          type="button"
+          className="admin-btn admin-btn--small admin-rows__add"
+          onClick={() => update({ rows: [...rows, createSectionRow()] })}
+        >
+          + Добавить ещё строку
+        </button>
+      </div>
 
       {children.length > 0 ? (
         <div className="admin-section-children">

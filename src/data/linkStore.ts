@@ -138,6 +138,21 @@ export const saveLinks = (
   return { ok: true };
 };
 
+/**
+ * Применяет ссылки, полученные с сервера: обновляет состояние и локальный кеш.
+ */
+export const applyLinks = (next: unknown): TileLinksMap => {
+  const normalized = normalizeLinks(next);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+  } catch {
+    // Кеш не критичен — продолжаем с данными в памяти.
+  }
+  current = normalized;
+  emit();
+  return current;
+};
+
 /** Сбрасывает ссылки к значениям из `menu.ts`. */
 export const resetLinks = (): TileLinksMap => {
   try {

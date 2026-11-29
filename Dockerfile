@@ -10,19 +10,32 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-# ---------- 2. Раздача через nginx ----------
-FROM nginx:1.27-alpine AS runtime
+# ---------- 2. Сервер: статика + API содержимого ----------
+# Раньше здесь был только nginx со статикой. Теперь нужен серверный API,
+# иначе правки админки остаются в localStorage одного браузера и не попадают
+# в приложение ВК. `server/index.mjs` использует только встроенные модули Node,
+# поэтому дополнительные зависимости не нужны.
+FROM node:20-alpine AS runtime
 
-# Убираем дефолтный конфиг и подключаем свой (подпуть /worldmenu/).
-RUN rm -f /etc/nginx/conf.d/default.conf
-COPY deploy/nginx.conf /etc/nginx/conf.d/worldmenu.conf
+WORKDIR /app
+ENV NODE_ENV=production \
+    PORT=80 \
+    BASE_PATH=/worldmenu \
+    STATIC_DIR=/app/dist \
+    DATA_DIR=/app/data
 
-# Vite собирает с base: '/worldmenu/', поэтому кладём файлы в /worldmenu.
-COPY --from=build /app/dist /usr/share/nginx/html/worldmenu
+# Сборка Vite сделана с base: '/worldmenu/' — сервер раздаёт её по этому подпути.
+COPY --from=build /app/dist ./dist
+COPY server ./server
+COPY admin-password.json ./admin-password.json
+
+# Опубликованное содержимое переживает перезапуск контейнера.
+RUN mkdir -p /app/data
+VOLUME ["/app/data"]
 
 EXPOSE 80
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -qO- http://127.0.0.1/healthz >/dev/null 2>&1 || exit 1
 
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["node", "server/index.mjs"]

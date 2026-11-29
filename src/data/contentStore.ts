@@ -137,6 +137,23 @@ export const saveContent = (
   return { ok: true };
 };
 
+/**
+ * Применяет содержимое, полученное с сервера: обновляет состояние и
+ * локальный кеш. Если сервер недоступен при следующем запуске, приложение
+ * покажет последнюю известную версию, а не значения из `menu.ts`.
+ */
+export const applyContent = (next: unknown): ContentMap => {
+  const normalized = normalizeContent(next);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+  } catch {
+    // Кеш не критичен — продолжаем с данными в памяти.
+  }
+  current = normalized;
+  emit();
+  return current;
+};
+
 /** Сбрасывает правки и возвращает содержимое из `menu.ts`. */
 export const resetContent = (): ContentMap => {
   try {
