@@ -104,18 +104,26 @@ export const openVkApp = async (appId: number, url: string): Promise<void> => {
 };
 
 /**
- * Открывает внешнюю ссылку (например, обсуждение сообщества).
+ * Открывает внешнюю ссылку (например, обсуждение сообщества) в новой вкладке.
  *
- * Отдельного метода bridge для произвольных ссылок нет, поэтому используем
- * `window.open`: внутри клиента VK ссылка откроется во встроенном браузере,
- * в обычном браузере — в новой вкладке. Если новое окно заблокировано,
- * переходим по ссылке в текущем.
+ * Отдельного метода bridge для произвольных ссылок нет. Используем временный
+ * `<a target="_blank">`: внутри клиента VK ссылка откроется во встроенном
+ * браузере, в обычном браузере — в новой вкладке.
+ *
+ * Важно: не переходим по ссылке в текущем окне. Мини-приложение живёт в iframe,
+ * а vk.ru запрещает встраивание (`X-Frame-Options`), поэтому такая навигация
+ * заменяла бы меню ошибкой `ERR_BLOCKED_BY_RESPONSE`. По той же причине не
+ * используем `window.open(..., 'noopener')`: он всегда возвращает `null`,
+ * и проверка «окно не открылось» срабатывала бы ложно.
  */
 export const openVkLink = (url: string): void => {
-  const opened = window.open(url, '_blank', 'noopener,noreferrer');
-  if (!opened) {
-    window.location.href = url;
-  }
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 };
 
 /** Параметры запуска, которые нужны для установки виджета сообщества. */
