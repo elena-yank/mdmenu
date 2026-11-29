@@ -1,0 +1,341 @@
+import type { CSSProperties } from 'react';
+import type {
+  Attachment,
+  BlockStyle,
+  InlineNode,
+  ModalBlock,
+  SectionImage,
+  SectionNode,
+} from '../data/menu';
+
+/** Превращает объект оформления из редактора в инлайн-стили React. */
+export const styleToCss = (style?: BlockStyle): CSSProperties | undefined => {
+  if (!style) {
+    return undefined;
+  }
+  const css: CSSProperties = {};
+  if (style.color) css.color = style.color;
+  if (style.backgroundColor) css.backgroundColor = style.backgroundColor;
+  if (style.fontSize) css.fontSize = `${style.fontSize}px`;
+  if (style.fontWeight) css.fontWeight = style.fontWeight;
+  if (style.fontStyle) css.fontStyle = style.fontStyle;
+  if (style.textAlign) css.textAlign = style.textAlign;
+  if (style.padding !== undefined) css.padding = style.padding;
+  if (style.borderRadius !== undefined) css.borderRadius = style.borderRadius;
+  return css;
+};
+
+const inlineCss = (part: InlineNode): CSSProperties => {
+  const css: CSSProperties = {};
+  if (part.color) css.color = part.color;
+  if (part.fontSize) css.fontSize = `${part.fontSize}px`;
+  if (part.italic) css.fontStyle = 'italic';
+  if (part.underline) css.textDecoration = 'underline';
+  return css;
+};
+
+const formatSize = (bytes?: number): string => {
+  if (!bytes || bytes <= 0) {
+    return '';
+  }
+  if (bytes < 1024) {
+    return `${bytes} Б`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} КБ`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+};
+
+const AttachmentsView = ({ items }: { items: Attachment[] }) => (
+  <ul className="modal-attachments">
+    {items.map((file) => (
+      <li key={file.id} className="modal-attachment">
+        <a
+          className="modal-attachment__link"
+          href={file.url}
+          download={file.name}
+          target="_blank"
+          rel="noreferrer"
+        >
+          📎 {file.name}
+        </a>
+        {file.size ? (
+          <span className="modal-attachment__size">{formatSize(file.size)}</span>
+        ) : null}
+      </li>
+    ))}
+  </ul>
+);
+
+const SectionImageView = ({ image }: { image: SectionImage }) => {
+  const picture = image.src ? (
+    <img src={image.src} alt={image.alt ?? ''} loading="lazy" />
+  ) : (
+    <div className="modal-section__placeholder" aria-hidden="true" />
+  );
+
+  return (
+    <figure className="modal-section__cell">
+      {image.href && image.src ? (
+        <a
+          className="modal-section__photo-link"
+          href={image.href}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {picture}
+        </a>
+      ) : (
+        picture
+      )}
+      {image.caption ? (
+        <figcaption className="modal-section__caption">
+          {image.caption}
+        </figcaption>
+      ) : null}
+    </figure>
+  );
+};
+
+/**
+ * Вложенный раздел «Придиры»: строка-заголовок раскрывает содержимое —
+ * подразделы, таблицу «два изображения в ряд + текст под ними» и файлы.
+ */
+const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
+  const hasContent =
+    Boolean(node.text) ||
+    Boolean(node.children?.length) ||
+    Boolean(node.rows?.length) ||
+    Boolean(node.attachments?.length);
+
+  return (
+    <details
+      className={`modal-section modal-section--depth-${Math.min(depth, 3)}`}
+    >
+      <summary className="modal-section__summary">
+        {node.title || 'Без названия'}
+      </summary>
+      {hasContent ? (
+        <div className="modal-section__body">
+          {node.text ? (
+            <p className="modal-section__text">{node.text}</p>
+          ) : null}
+
+          {node.rows && node.rows.length > 0 ? (
+            <div className="modal-section__table">
+              {node.rows.map((row) => (
+                <div key={row.id} className="modal-section__row">
+                  <SectionImageView image={row.left} />
+                  {row.right ? (
+                    <SectionImageView image={row.right} />
+                  ) : (
+                    <div className="modal-section__cell modal-section__cell--empty" />
+                  )}
+                  {row.text ? (
+                    <div className="modal-section__rowtext">{row.text}</div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {node.children?.map((child) => (
+            <SectionView key={child.id} node={child} depth={depth + 1} />
+          ))}
+
+          {node.attachments && node.attachments.length > 0 ? (
+            <AttachmentsView items={node.attachments} />
+          ) : null}
+        </div>
+      ) : null}
+    </details>
+  );
+};
+
+const renderInline = (part: InlineNode, index: number) => {
+  const style = inlineCss(part);
+  if (part.type === 'link') {
+    return (
+      <a
+        key={index}
+        className={part.bold ? 'modal-link modal-link--bold' : 'modal-link'}
+        href={part.href}
+        target="_blank"
+        rel="noreferrer"
+        style={style}
+      >
+        {part.value}
+      </a>
+    );
+  }
+  return (
+    <span key={index} style={style}>
+      {part.bold ? <strong>{part.value}</strong> : part.value}
+    </span>
+  );
+};
+
+/**
+ * Универсальный рендерер содержимого модального окна.
+ * Используется и на публичной странице, и в предпросмотре редактора.
+ */
+export const ModalBlocks = ({ blocks }: { blocks: ModalBlock[] }) => (
+  <div className="modal-body">
+    {blocks.map((block, index) => {
+      const css = styleToCss(block.style);
+
+      switch (block.type) {
+        case 'lead':
+          return (
+            <p key={index} className="modal-lead" style={css}>
+              {block.value}
+            </p>
+          );
+        case 'heading':
+          return (
+            <h2 key={index} className="modal-heading" style={css}>
+              {block.value}
+            </h2>
+          );
+        case 'text':
+          return (
+            <p key={index} style={css}>
+              {block.value}
+            </p>
+          );
+        case 'rich':
+          return (
+            <p key={index} className="modal-rich" style={css}>
+              {block.parts.map(renderInline)}
+            </p>
+          );
+        case 'image':
+          return (
+            <figure key={index} className="modal-image" style={css}>
+              {block.href ? (
+                <a
+                  className="modal-image__link"
+                  href={block.href}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <img src={block.src} alt={block.alt} loading="lazy" />
+                </a>
+              ) : (
+                <img src={block.src} alt={block.alt} loading="lazy" />
+              )}
+              {block.caption ? (
+                <figcaption className="modal-image__caption">
+                  {block.caption}
+                </figcaption>
+              ) : null}
+            </figure>
+          );
+        case 'note':
+          return (
+            <p key={index} className="modal-note" style={css}>
+              {block.label ? <strong>{block.label} </strong> : null}
+              {block.value}
+            </p>
+          );
+        case 'list':
+          return (
+            <ul key={index} className="modal-list" style={css}>
+              {block.items.map((line, lineIndex) => (
+                <li key={lineIndex}>{line}</li>
+              ))}
+            </ul>
+          );
+        case 'facts':
+          return (
+            <div key={index} className="modal-facts" style={css}>
+              {block.items.map((fact, factIndex) => (
+                <div key={factIndex} className="modal-fact">
+                  <div className="modal-fact__value">{fact.value}</div>
+                  <div className="modal-fact__label">{fact.label}</div>
+                </div>
+              ))}
+            </div>
+          );
+        case 'contacts':
+          return (
+            <div key={index} className="modal-contacts" style={css}>
+              {block.items.map((contact, contactIndex) => (
+                <div key={contactIndex} className="modal-contact">
+                  <span className="modal-contact__label">{contact.label}</span>
+                  {contact.href ? (
+                    <a className="modal-contact__value" href={contact.href}>
+                      {contact.value}
+                    </a>
+                  ) : (
+                    <span className="modal-contact__value">
+                      {contact.value}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          );
+        case 'staff':
+          return (
+            <div
+              key={index}
+              className={
+                block.items.length === 1
+                  ? 'modal-staff modal-staff--single'
+                  : 'modal-staff'
+              }
+              style={css}
+            >
+              {block.items.map((person, personIndex) => (
+                <figure key={personIndex} className="modal-staff__card">
+                  <a
+                    className="modal-staff__photo-link"
+                    href={person.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={person.name}
+                  >
+                    <img
+                      className="modal-staff__photo"
+                      src={person.src}
+                      alt={person.alt}
+                      loading="lazy"
+                    />
+                  </a>
+                  <figcaption className="modal-staff__caption">
+                    <span className="modal-staff__role">{person.role}</span>
+                    <a
+                      className="modal-link modal-staff__name"
+                      href={person.href}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {person.name}
+                    </a>
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          );
+        case 'attachments':
+          return (
+            <div key={index} style={css}>
+              <AttachmentsView items={block.items} />
+            </div>
+          );
+        case 'sections':
+          return (
+            <div key={index} className="modal-sections" style={css}>
+              {block.items.map((section) => (
+                <SectionView key={section.id} node={section} depth={0} />
+              ))}
+            </div>
+          );
+        default:
+          return null;
+      }
+    })}
+  </div>
+);

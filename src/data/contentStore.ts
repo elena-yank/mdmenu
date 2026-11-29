@@ -1,0 +1,180 @@
+import { useSyncExternalStore } from 'react';
+import { MENU_ITEMS, isModalItem } from './menu';
+import type { ModalBlock, ModalMenuItem } from './menu';
+
+/** Окна, содержимое которых можно редактировать в админке. */
+export type EditableModalId = 'info' | 'administration' | 'pridira';
+
+/** Содержимое одного модального окна. */
+export interface ModalContent {
+  modalTitle: string;
+  closeLabel?: string;
+  blocks: ModalBlock[];
+}
+
+export type ContentMap = Record<EditableModalId, ModalContent>;
+
+export const EDITABLE_MODAL_IDS: EditableModalId[] = [
+  'info',
+  'administration',
+  'pridira',
+];
+
+export const MODAL_LABELS: Record<EditableModalId, string> = {
+  info: 'Информация',
+  administration: 'Администрация',
+  pridira: 'Придира',
+};
+
+/** Ключ в localStorage, под которым лежат правки. */
+const STORAGE_KEY = 'worldmenu:content:v1';
+
+const isEditableId = (id: string): id is EditableModalId =>
+  (EDITABLE_MODAL_IDS as string[]).includes(id);
+
+const deepClone = <T>(value: T): T =>
+  typeof structuredClone === 'function'
+    ? structuredClone(value)
+    : (JSON.parse(JSON.stringify(value)) as T);
+
+const findModal = (id: EditableModalId): ModalMenuItem | undefined => {
+  const item = MENU_ITEMS.find((entry) => entry.id === id);
+  return item && isModalItem(item) ? item : undefined;
+};
+
+/** Содержимое по умолчанию — то, что описано в `src/data/menu.ts`. */
+export const buildDefaultContent = (): ContentMap => {
+  const result = {} as ContentMap;
+  for (const id of EDITABLE_MODAL_IDS) {
+    const item = findModal(id);
+    result[id] = {
+      modalTitle: item?.modalTitle ?? MODAL_LABELS[id],
+      closeLabel: item?.closeLabel,
+      blocks: deepClone(item?.blocks ?? []),
+    };
+  }
+  return result;
+};
+
+/** Приводит произвольные данные (например, из импортированного JSON) к ContentMap. */
+export const normalizeContent = (raw: unknown): ContentMap => {
+  const defaults = buildDefaultContent();
+  if (!raw || typeof raw !== 'object') {
+    return defaults;
+  }
+  const source = raw as Record<string, unknown>;
+  const result = {} as ContentMap;
+
+  for (const id of EDITABLE_MODAL_IDS) {
+    const value = source[id];
+    if (value && typeof value === 'object') {
+      const entry = value as Partial<ModalContent>;
+      result[id] = {
+        modalTitle:
+          typeof entry.modalTitle === 'string'
+            ? entry.modalTitle
+            : defaults[id].modalTitle,
+        closeLabel:
+          typeof entry.closeLabel === 'string' ? entry.closeLabel : undefined,
+        blocks: Array.isArray(entry.blocks)
+          ? deepClone(entry.blocks)
+          : defaults[id].blocks,
+      };
+    } else {
+      result[id] = defaults[id];
+    }
+  }
+
+  return result;
+};
+
+const readStorage = (): ContentMap => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return buildDefaultContent();
+    }
+    return normalizeContent(JSON.parse(raw));
+  } catch {
+    return buildDefaultContent();
+  }
+};
+
+let current: ContentMap = readStorage();
+const listeners = new Set<() => void>();
+
+const emit = () => {
+  listeners.forEach((listener) => listener());
+};
+
+export const subscribeContent = (listener: () => void): (() => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+
+/** Текущее опубликованное содержимое (стабильная ссылка до сохранения). */
+export const getContentSnapshot = (): ContentMap => current;
+
+/** Сохраняет содержимое в localStorage и оповещает подписчиков. */
+export const saveContent = (
+  next: ContentMap,
+): { ok: boolean; error?: string } => {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch (error) {
+    return {
+      ok: false,
+      error:
+        error instanceof Error
+          ? `Не удалось сохранить: ${error.message}`
+          : 'Не удалось сохранить: хранилище браузера переполнено.',
+    };
+  }
+  current = normalizeContent(next);
+  emit();
+  return { ok: true };
+};
+
+/** Сбрасывает правки и возвращает содержимое из `menu.ts`. */
+export const resetContent = (): ContentMap => {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // localStorage может быть недоступен — просто вернём значения по умолчанию.
+  }
+  current = buildDefaultContent();
+  emit();
+  return current;
+};
+
+/** Хук для React-компонентов: всегда отдаёт актуальное содержимое. */
+export const useContent = (): ContentMap =>
+  useSyncExternalStore(subscribeContent, getContentSnapshot, getContentSnapshot);
+
+/**
+ * Содержимое окна по id с учётом правок; для нередактируемых — из `menu.ts`.
+ * `map` можно передать из React-хука, чтобы не зависеть от порядка обновлений.
+ */
+export const getModalContent = (
+  item: ModalMenuItem,
+  map: ContentMap = current,
+): ModalContent => {
+  if (isEditableId(item.id)) {
+    return map[item.id];
+  }
+  return {
+    modalTitle: item.modalTitle,
+    closeLabel: item.closeLabel,
+    blocks: item.blocks,
+  };
+};
+
+/** Сериализует содержимое для скачивания. */
+export const serializeContent = (map: ContentMap): string =>
+  JSON.stringify(map, null, 2);
+
+/** Разбирает JSON из файла импорта. Бросает ошибку при некорректном JSON. */
+export const parseContent = (text: string): ContentMap =>
+  normalizeContent(JSON.parse(text));

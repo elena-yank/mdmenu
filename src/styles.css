@@ -328,3 +328,1015 @@ a.modal-contact__value:hover {
     gap: 12px 10px;
   }
 }
+
+/* ---------- Дополнительные блоки контента ---------- */
+
+/* Убираем внешние отступы у абзацев: расстояние задаёт flex-gap `.modal-body`. */
+.modal-body p,
+.modal-body h2,
+.modal-body ul,
+.modal-body figure {
+  margin: 0;
+}
+
+.modal-image__caption {
+  margin-top: 6px;
+  color: var(--vkui--color_text_secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---------- Прикреплённые файлы ---------- */
+
+.modal-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.modal-attachment {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--vkui--color_background_secondary);
+}
+
+.modal-attachment__link {
+  color: var(--vkui--color_text_link);
+  font-weight: 500;
+  text-decoration: none;
+  word-break: break-word;
+}
+
+.modal-attachment__link:hover {
+  text-decoration: underline;
+}
+
+.modal-attachment__size {
+  flex: 0 0 auto;
+  color: var(--vkui--color_text_secondary);
+  font-size: 13px;
+}
+
+/* ---------- Разделы «Придиры» (вложенный список) ---------- */
+
+.modal-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.modal-section {
+  border-radius: 12px;
+  background: var(--vkui--color_background_secondary);
+  overflow: hidden;
+}
+
+.modal-section--depth-1 {
+  margin-left: 12px;
+}
+
+.modal-section--depth-2 {
+  margin-left: 24px;
+}
+
+.modal-section--depth-3 {
+  margin-left: 36px;
+}
+
+.modal-section__summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.modal-section__summary::-webkit-details-marker {
+  display: none;
+}
+
+.modal-section__summary::before {
+  content: '▸';
+  display: inline-block;
+  color: var(--vkui--color_text_link);
+  transition: transform 0.15s ease;
+}
+
+.modal-section[open] > .modal-section__summary::before {
+  transform: rotate(90deg);
+}
+
+.modal-section__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px 14px;
+}
+
+.modal-section__text {
+  margin: 0;
+}
+
+.modal-section__table {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.modal-section__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--vkui--color_background_content);
+}
+
+.modal-section__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  text-align: center;
+}
+
+.modal-section__cell img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+
+.modal-section__photo-link {
+  display: block;
+  border-radius: 10px;
+}
+
+.modal-section__placeholder {
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  background: var(--vkui--color_background_secondary);
+}
+
+.modal-section__caption {
+  color: var(--vkui--color_text_secondary);
+  font-size: 13px;
+}
+
+.modal-section__rowtext {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 480px) {
+  .modal-section__row {
+    gap: 8px;
+    padding: 8px;
+  }
+}
+
+/* ================================================================
+ * Админка: экран пароля и визуальный редактор
+ * ================================================================ */
+
+.admin-gate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+  background: #0f1319;
+  color: #e8ecf3;
+  box-sizing: border-box;
+}
+
+.admin-gate *,
+.admin-gate *::before,
+.admin-gate *::after {
+  box-sizing: border-box;
+}
+
+.admin-gate__card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 420px;
+  padding: 28px;
+  border: 1px solid #2a3342;
+  border-radius: 16px;
+  background: #171d26;
+}
+
+.admin-gate__title {
+  margin: 0;
+  font-size: 22px;
+}
+
+.admin-gate__text {
+  margin: 0;
+  color: #9aa7ba;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.admin-gate__input {
+  width: 100%;
+}
+
+.admin-gate__submit {
+  width: 100%;
+  justify-content: center;
+}
+
+.admin-gate__error {
+  color: #ff7b72;
+  font-size: 14px;
+}
+
+.admin-gate__warning {
+  color: #e3b341;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.admin-gate__back {
+  color: #8ab4f8;
+  font-size: 14px;
+  text-align: center;
+  text-decoration: none;
+}
+
+.admin {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 20px clamp(12px, 3vw, 32px) 48px;
+  background: #0f1319;
+  color: #e8ecf3;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+
+.admin *,
+.admin *::before,
+.admin *::after {
+  box-sizing: border-box;
+}
+
+.admin a {
+  color: #8ab4f8;
+}
+
+.admin__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.admin__title {
+  margin: 0 0 4px;
+  font-size: 24px;
+}
+
+.admin__subtitle {
+  max-width: 760px;
+  margin: 0;
+  color: #9aa7ba;
+  line-height: 1.5;
+}
+
+.admin__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.admin__tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.admin__tab {
+  padding: 8px 16px;
+  border: 1px solid #2a3342;
+  border-radius: 999px;
+  background: #161c25;
+  color: #9aa7ba;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.admin__tab--active {
+  border-color: #2f6fed;
+  background: #2f6fed;
+  color: #fff;
+  font-weight: 600;
+}
+
+.admin__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin__status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.admin__status--ok {
+  border: 1px solid #1f5c34;
+  background: #13351f;
+  color: #7ee2a8;
+}
+
+.admin__status--error {
+  border: 1px solid #6b252b;
+  background: #3a1518;
+  color: #ff9a94;
+}
+
+.admin__status-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.admin__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.admin__layout--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.admin__editor {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.admin-panel {
+  padding: 16px;
+  border: 1px solid #242e3b;
+  border-radius: 14px;
+  background: #161c25;
+}
+
+.admin-panel__title {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.admin-panel__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.admin__preview {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 32px);
+  border: 1px solid #242e3b;
+  border-radius: 14px;
+  background: #fff;
+  color: #111;
+  overflow: hidden;
+}
+
+.admin__preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  background: #f2f4f8;
+  color: #5b6472;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.admin__preview-title {
+  color: #111;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.admin__preview-body {
+  padding: 16px;
+  overflow: auto;
+}
+
+.admin__preview-footer {
+  margin-top: 16px;
+}
+
+.admin__preview-close {
+  display: block;
+  padding: 12px;
+  border-radius: 10px;
+  background: #eef1f6;
+  color: #3a4452;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* ---------- Кнопки и поля ---------- */
+
+.admin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid #33404f;
+  border-radius: 8px;
+  background: #1d2531;
+  color: #e8ecf3;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.admin-btn:hover:not(:disabled) {
+  background: #26303f;
+}
+
+.admin-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.admin-btn--primary {
+  border-color: #2f6fed;
+  background: #2f6fed;
+  color: #fff;
+  font-weight: 600;
+}
+
+.admin-btn--primary:hover:not(:disabled) {
+  background: #3d7bf5;
+}
+
+.admin-btn--ghost {
+  background: transparent;
+}
+
+.admin-btn--small {
+  padding: 5px 9px;
+  font-size: 12px;
+}
+
+.admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-field__label {
+  color: #9aa7ba;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-field__hint {
+  color: #7c8899;
+  font-size: 12px;
+}
+
+.admin-input,
+.admin-select {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid #33404f;
+  border-radius: 8px;
+  background: #0e141b;
+  color: #e8ecf3;
+  font: inherit;
+  font-size: 13px;
+}
+
+.admin-input:focus,
+.admin-select:focus {
+  outline: none;
+  border-color: #2f6fed;
+  box-shadow: 0 0 0 2px rgba(47, 111, 237, 0.25);
+}
+
+.admin-textarea {
+  min-height: 64px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.admin-input--tiny {
+  width: 70px;
+}
+
+.admin-color {
+  width: 48px;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid #33404f;
+  border-radius: 8px;
+  background: #0e141b;
+}
+
+.admin-color--small {
+  width: 36px;
+  height: 26px;
+}
+
+/* ---------- Блоки ---------- */
+
+.admin-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-block {
+  border: 1px solid #2a3442;
+  border-radius: 12px;
+  background: #121821;
+  overflow: hidden;
+}
+
+.admin-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #1a222d;
+}
+
+.admin-block__title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-block__tools {
+  display: flex;
+  gap: 4px;
+}
+
+.admin-block__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.admin-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-line--pair .admin-input,
+.admin-line--triple .admin-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-add {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px dashed #33404f;
+  border-radius: 12px;
+}
+
+.admin-add__title {
+  color: #9aa7ba;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-add__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-hint {
+  margin: 0;
+  color: #9aa7ba;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ---------- Изображение ---------- */
+
+.admin-image-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-image-field__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.admin-image-field__preview {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 110px;
+  height: 110px;
+  border: 1px solid #33404f;
+  border-radius: 10px;
+  background: #0e141b;
+  overflow: hidden;
+}
+
+.admin-image-field__preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.admin-image-field__empty {
+  padding: 6px;
+  color: #6b7788;
+  font-size: 11px;
+  text-align: center;
+}
+
+.admin-image-field__controls {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.admin-image-field__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- Оформление блока ---------- */
+
+.admin-style {
+  border: 1px solid #2a3442;
+  border-radius: 10px;
+}
+
+.admin-style__summary {
+  padding: 8px 12px;
+  color: #9aa7ba;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.admin-style__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  padding: 0 12px 12px;
+}
+
+.admin-style > .admin-btn {
+  margin: 0 12px 12px;
+}
+
+/* ---------- Строка со ссылками ---------- */
+
+.admin-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-part {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #2a3442;
+  border-radius: 10px;
+  background: #0f151d;
+}
+
+.admin-part__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-part__head .admin-select {
+  width: auto;
+}
+
+.admin-part__format {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #b9c4d3;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.admin-parts__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- Разделы «Придиры» ---------- */
+
+.admin-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-section-node {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #2a3442;
+  border-radius: 12px;
+  background: #0f151d;
+}
+
+.admin-section-node--depth-1 {
+  border-left: 3px solid #2f6fed;
+}
+
+.admin-section-node--depth-2 {
+  border-left: 3px solid #8a5cf6;
+}
+
+.admin-section-node--depth-3 {
+  border-left: 3px solid #e3b341;
+}
+
+.admin-section-node--depth-4 {
+  border-left: 3px solid #37b26c;
+}
+
+.admin-section-node__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-section-node__head .admin-input {
+  flex: 1;
+  min-width: 160px;
+}
+
+.admin-section-node__badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #16233a;
+  color: #8ab4f8;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.admin-section-node__head-tools {
+  display: flex;
+  gap: 4px;
+}
+
+.admin-section-node__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-section-children {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 12px;
+  border-left: 1px dashed #33404f;
+}
+
+.admin-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid #33404f;
+  border-radius: 10px;
+  background: #0c1118;
+}
+
+.admin-row__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-row__badge {
+  color: #e3b341;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.admin-row__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.admin-row__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-row__cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-row__cell-title {
+  color: #b9c4d3;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ---------- Вложения и карточки ---------- */
+
+.admin-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-attachment {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #2a3442;
+  border-radius: 10px;
+  background: #0f151d;
+}
+
+.admin-attachment__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-attachment__link {
+  font-size: 12px;
+}
+
+.admin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #2a3442;
+  border-radius: 10px;
+  background: #0f151d;
+}
+
+.admin-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-card__title {
+  color: #b9c4d3;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ---------- Адаптивность админки ---------- */
+
+@media (max-width: 1000px) {
+  .admin__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin__preview {
+    position: static;
+    max-height: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .admin-image-field__row {
+    flex-direction: column;
+  }
+
+  .admin-image-field__preview {
+    width: 100%;
+    height: 180px;
+  }
+
+  .admin-line {
+    flex-wrap: wrap;
+  }
+}
+
+/* ---------- Ссылки плиток ---------- */
+
+.admin-links-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.admin-link-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid #2a3442;
+  border-radius: 10px;
+  background: #0f151d;
+}
+
+.admin-link-card__title {
+  color: #b9c4d3;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-link-card__url {
+  color: #8ab4f8;
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.admin-link-card__meta {
+  color: #7c8899;
+  font-size: 12px;
+}

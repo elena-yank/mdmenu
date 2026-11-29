@@ -1,5 +1,6 @@
 import { MENU_ITEMS } from './data/menu';
 import type { MenuItem } from './data/menu';
+import { getTileLinkOverride } from './data/linkStore';
 import widgetIconIds from './data/widgetIcons.json';
 
 /**
@@ -98,11 +99,17 @@ export const buildCommunityAppLink = (
  *   нужное модальное окно. Без `group_id` остаётся прямая ссылка с hash.
  */
 const menuItemLink = (appId: number, item: MenuItem, groupId?: number): string => {
+  // Ссылки «Распределение» и «Получить палочку» можно менять в редакторе.
+  const override = getTileLinkOverride(item.id);
+
   if (item.kind === 'link') {
-    return item.url;
+    return override?.url ?? item.url;
   }
   if (item.kind === 'app') {
-    return groupId ? buildCommunityAppLink(item.appId, groupId) : item.url;
+    const resolvedAppId = override?.appId ?? item.appId;
+    return groupId
+      ? buildCommunityAppLink(resolvedAppId, groupId)
+      : override?.url ?? item.url;
   }
   return groupId
     ? buildCommunityAppLink(appId, groupId, item.id)
@@ -215,6 +222,71 @@ export const buildWidgetCode = (
   groupId?: number,
 ): string => `return ${JSON.stringify(buildCommunityWidget(appId, type, iconIds, groupId))};`;
 
+/** id всех разделов меню — чтобы отличить раздел от служебных параметров. */
+const KNOWN_SECTION_IDS = new Set(MENU_ITEMS.map((item) => item.id));
+
+/**
+ * Параметры запуска из адреса страницы.
+ *
+ * На десктопе VK кладёт их в query-строку (`?...`), а в мобильных клиентах —
+ * во фрагмент (`#vk_app_id=...&hash=info`). Поэтому читаем оба источника:
+ * иначе на телефоне раздел не находится и открывается просто меню.
+ */
+export const getLocationSearchParams = (): URLSearchParams => {
+  const params = new URLSearchParams(window.location.search);
+  const rawHash = window.location.hash.replace(/^#/, '');
+
+  if (rawHash) {
+    const hashParams = new URLSearchParams(rawHash);
+    hashParams.forEach((value, key) => {
+      if (!params.has(key)) {
+        params.set(key, value);
+      }
+    });
+  }
+
+  return params;
+};
+
+/**
+ * Приводит значение к id раздела.
+ *
+ * Поддерживает `info`, `#info`, `/#info`, `%23info`, а также строку
+ * параметров запуска (`vk_app_id=1&hash=info`), из которой достаёт `hash`,
+ * `section`, `ref` или `vk_ref`.
+ */
+export const normalizeSectionId = (raw: string | null | undefined): string | null => {
+  if (!raw) {
+    return null;
+  }
+
+  let value = raw.trim();
+  try {
+    value = decodeURIComponent(value);
+  } catch {
+    // Некорректное кодирование — работаем со строкой как есть.
+  }
+
+  value = value.replace(/^#?\/?/, '').trim();
+  if (!value) {
+    return null;
+  }
+
+  if (value.includes('=') || value.includes('&')) {
+    const params = new URLSearchParams(value);
+    for (const key of ['hash', 'section', 'ref', 'vk_ref']) {
+      const nested = normalizeSectionId(params.get(key));
+      if (nested) {
+        return nested;
+      }
+    }
+    return null;
+  }
+
+  const segment = value.split(/[&?/#]/)[0];
+  return segment || null;
+};
+
 /**
  * Достаёт id раздела из адреса страницы.
  *
@@ -226,23 +298,32 @@ export const buildWidgetCode = (
  * @see https://dev.vk.com/ru/development/launch/launch-params
  */
 export const getSectionFromLocation = (): string | null => {
-  const params = new URLSearchParams(window.location.search);
+  const params = getLocationSearchParams();
 
-  // VK передаёт фрагмент ссылки (`#info`) в параметре запуска `hash`.
-  const fromHashParam = params.get('hash');
-  if (fromHashParam) {
-    return fromHashParam.replace(/^#?\/?/, '');
+  const candidates = [
+    params.get('hash'),
+    params.get('section'),
+    params.get('vk_ref'),
+    params.get('ref'),
+    // Фрагмент целиком: на мобильных там лежат параметры запуска.
+    window.location.hash,
+  ];
+
+  for (const candidate of candidates) {
+    const section = normalizeSectionId(candidate);
+    if (section && KNOWN_SECTION_IDS.has(section)) {
+      return section;
+    }
   }
 
-  const hash = window.location.hash.replace(/^#\/?/, '');
-  if (hash) {
-    return hash;
+  // Ничего из известных разделов — вернём первое осмысленное значение,
+  // решение о поддержке раздела принимает вызывающий код.
+  for (const candidate of candidates) {
+    const section = normalizeSectionId(candidate);
+    if (section) {
+      return section;
+    }
   }
 
-  const fromRef = params.get('vk_ref') ?? params.get('ref');
-  if (fromRef) {
-    return fromRef;
-  }
-
-  return params.get('section');
+  return null;
 };

@@ -19,10 +19,59 @@ import designerImage from '../assets/designer.jpg';
 import zavhozImage from '../assets/zavhoz.jpg';
 import anketaImage from '../assets/anketa.jpg';
 
-/** Часть строки внутри блока `rich`: обычный текст, жирный текст или ссылка. */
+/**
+ * Оформление блока. Все поля необязательны: пустой объект — оформление
+ * по умолчанию из CSS. Редактор сохраняет здесь цвет, размер шрифта и т. п.
+ */
+export interface BlockStyle {
+  /** Цвет текста, например `#c0392b` или `rebeccapurple`. */
+  color?: string;
+  /** Цвет подложки блока. */
+  backgroundColor?: string;
+  /** Размер шрифта в пикселях. */
+  fontSize?: number;
+  fontWeight?: 'normal' | 'bold';
+  fontStyle?: 'normal' | 'italic';
+  textAlign?: 'left' | 'center' | 'right';
+  /** Внутренние отступы блока в пикселях. */
+  padding?: number;
+  /** Скругление углов подложки в пикселях. */
+  borderRadius?: number;
+}
+
+/**
+ * Часть строки внутри блока `rich`: обычный текст, жирный текст или ссылка.
+ * Поля оформления необязательны и применяются только к этой части строки.
+ */
 export type InlineNode =
-  | { type: 'text'; value: string; bold?: boolean }
-  | { type: 'link'; value: string; href: string; bold?: boolean };
+  | {
+      type: 'text';
+      value: string;
+      bold?: boolean;
+      italic?: boolean;
+      underline?: boolean;
+      color?: string;
+      fontSize?: number;
+    }
+  | {
+      type: 'link';
+      value: string;
+      href: string;
+      bold?: boolean;
+      italic?: boolean;
+      underline?: boolean;
+      color?: string;
+      fontSize?: number;
+    };
+
+/** Прикреплённый файл. `url` — ссылка или data URL загруженного файла. */
+export interface Attachment {
+  id: string;
+  name: string;
+  url: string;
+  /** Размер файла в байтах (для подписи). */
+  size?: number;
+}
 
 /** Карточка сотрудника: фото, должность и имя со ссылкой. */
 export interface StaffCard {
@@ -34,21 +83,71 @@ export interface StaffCard {
   href: string;
 }
 
+/** Изображение в строке таблицы раздела «Придира». */
+export interface SectionImage {
+  src: string;
+  alt?: string;
+  /** Подпись под изображением. */
+  caption?: string;
+  /** Ссылка, открывающаяся по клику на изображение. */
+  href?: string;
+}
+
+/**
+ * Строка таблицы: до двух изображений в ряд и текст под ними.
+ * Если `right` не задано, изображение слева занимает одну колонку.
+ */
+export interface SectionRow {
+  id: string;
+  left: SectionImage;
+  right?: SectionImage;
+  text?: string;
+}
+
+/**
+ * Раздел «Придиры» — узел вложенного списка.
+ *
+ * Клик по строке раскрывает содержимое: подразделы (`children`),
+ * таблицу с картинками (`rows`) и прикреплённые файлы (`attachments`).
+ * Вложенность не ограничена: подраздел сам может содержать подразделы.
+ */
+export interface SectionNode {
+  id: string;
+  title: string;
+  /** Текст, который показывается сразу под заголовком раздела. */
+  text?: string;
+  children?: SectionNode[];
+  rows?: SectionRow[];
+  attachments?: Attachment[];
+}
+
 export type ModalBlock =
-  | { type: 'lead'; value: string }
-  | { type: 'heading'; value: string }
-  | { type: 'text'; value: string }
-  | { type: 'rich'; parts: InlineNode[] }
-  | { type: 'image'; src: string; alt: string; href?: string }
-  | { type: 'note'; value: string; label?: string }
-  | { type: 'list'; items: string[] }
-  | { type: 'facts'; items: { label: string; value: string }[] }
+  | { type: 'lead'; value: string; style?: BlockStyle }
+  | { type: 'heading'; value: string; style?: BlockStyle }
+  | { type: 'text'; value: string; style?: BlockStyle }
+  | { type: 'rich'; parts: InlineNode[]; style?: BlockStyle }
+  | {
+      type: 'image';
+      src: string;
+      alt: string;
+      href?: string;
+      caption?: string;
+      style?: BlockStyle;
+    }
+  | { type: 'note'; value: string; label?: string; style?: BlockStyle }
+  | { type: 'list'; items: string[]; style?: BlockStyle }
+  | { type: 'facts'; items: { label: string; value: string }[]; style?: BlockStyle }
   | {
       type: 'contacts';
       items: { label: string; value: string; href?: string }[];
+      style?: BlockStyle;
     }
   /** Ряд карточек: один элемент — по центру, два — в две колонки. */
-  | { type: 'staff'; items: StaffCard[] };
+  | { type: 'staff'; items: StaffCard[]; style?: BlockStyle }
+  /** Список прикреплённых файлов. */
+  | { type: 'attachments'; items: Attachment[]; style?: BlockStyle }
+  /** Вложенный список разделов (используется в окне «Придира»). */
+  | { type: 'sections'; items: SectionNode[]; style?: BlockStyle };
 
 interface MenuItemBase {
   /** Уникальный id плитки */

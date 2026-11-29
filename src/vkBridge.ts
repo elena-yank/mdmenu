@@ -1,8 +1,9 @@
-import bridge, { parseURLSearchParamsForGetLaunchParams } from '@vkontakte/vk-bridge';
+import bridge from '@vkontakte/vk-bridge';
 import { MENU_ITEMS } from './data/menu';
 import {
   DEFAULT_WIDGET_TYPE,
   buildWidgetCode,
+  getLocationSearchParams,
   getStoredWidgetIconIds,
   hasAllWidgetIcons,
 } from './widget';
@@ -159,8 +160,9 @@ const readLaunchParams = (params: Record<string, unknown>): LaunchParams => ({
 
 const readLaunchParamsFromUrl = (): LaunchParams => {
   try {
-    const params = parseURLSearchParamsForGetLaunchParams(window.location.search);
-    return readLaunchParams(params as Record<string, unknown>);
+    // На десктопе параметры в query-строке, на мобильных — во фрагменте URL.
+    const params = Object.fromEntries(getLocationSearchParams().entries());
+    return readLaunchParams(params);
   } catch {
     return EMPTY_LAUNCH_PARAMS;
   }
@@ -210,6 +212,30 @@ const isMethodSupported = async (
   } catch {
     // Проверка недоступна — пробуем вызвать метод напрямую.
     return true;
+  }
+};
+
+/**
+ * id раздела из параметров запуска VK Bridge.
+ *
+ * На мобильных клиентах адрес WebView может не содержать фрагмент ссылки,
+ * а bridge отдаёт его в параметре запуска `hash`. Используется как резервный
+ * источник, если раздел не удалось определить по адресу страницы.
+ */
+export const getSectionFromVk = async (): Promise<string | null> => {
+  if (!bridge.isEmbedded()) {
+    return null;
+  }
+
+  try {
+    const params = await withTimeout(
+      bridge.send('VKWebAppGetLaunchParams'),
+      QUICK_TIMEOUT_MS,
+    );
+    const hash = (params as { hash?: unknown }).hash;
+    return typeof hash === 'string' ? hash : null;
+  } catch {
+    return null;
   }
 };
 
