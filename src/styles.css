@@ -7,6 +7,44 @@
   min-height: 100dvh;
 }
 
+/* ---------- Окна разделов ---------- */
+
+/*
+ * VKUI рендерит ModalRoot прямо внутри панели. Без позиционирования он
+ * становится обычным flex-элементом, занимает высоту и сжимает сетку плиток
+ * («меню складывается»). Вынимаем его из потока и растягиваем на весь виджет.
+ */
+.vkuiModalRoot {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 100;
+}
+
+/*
+ * На десктопе VKUI показывает окно компактной карточкой по центру экрана.
+ * Здесь окно должно занимать всю область виджета — так же, как на мобильных.
+ */
+.vkuiModalPage--desktop {
+  align-items: stretch;
+  justify-content: stretch;
+}
+
+.vkuiModalPage--desktop .vkuiModalPage__in-wrap {
+  height: 100%;
+  margin: 0;
+  max-height: none;
+  max-width: none;
+}
+
+.vkuiModalPage--desktop .vkuiModalPage__in {
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 /* ---------- Сетка плиток: 5 вертикальных колонок ---------- */
 
 .tiles {

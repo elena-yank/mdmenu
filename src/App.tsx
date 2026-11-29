@@ -5,7 +5,7 @@ import { InfoModal } from './components/InfoModal';
 import { Tile } from './components/Tile';
 import { MENU_ITEMS, isModalItem } from './data/menu';
 import type { MenuItem } from './data/menu';
-import { installCommunityWidget, openVkApp, updateCommunityWidget } from './vkBridge';
+import { installCommunityWidget, openVkApp, openVkLink, updateCommunityWidget } from './vkBridge';
 import { DEFAULT_WIDGET_TYPE, getSectionFromLocation } from './widget';
 
 interface Toast {
@@ -57,6 +57,10 @@ export const App = () => {
   const handleTileClick = (item: MenuItem) => {
     if (item.kind === 'app') {
       void openVkApp(item.appId, item.url);
+      return;
+    }
+    if (item.kind === 'link') {
+      openVkLink(item.url);
       return;
     }
     setActiveModal(item.id);

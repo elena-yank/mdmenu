@@ -103,6 +103,21 @@ export const openVkApp = async (appId: number, url: string): Promise<void> => {
   }
 };
 
+/**
+ * Открывает внешнюю ссылку (например, обсуждение сообщества).
+ *
+ * Отдельного метода bridge для произвольных ссылок нет, поэтому используем
+ * `window.open`: внутри клиента VK ссылка откроется во встроенном браузере,
+ * в обычном браузере — в новой вкладке. Если новое окно заблокировано,
+ * переходим по ссылке в текущем.
+ */
+export const openVkLink = (url: string): void => {
+  const opened = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!opened) {
+    window.location.href = url;
+  }
+};
+
 /** Параметры запуска, которые нужны для установки виджета сообщества. */
 export interface LaunchParams {
   /** id текущего мини-приложения */

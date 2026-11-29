@@ -51,7 +51,13 @@ export interface LinkMenuItem extends MenuItemBase {
   url: string;
 }
 
-export type MenuItem = ModalMenuItem | LinkMenuItem;
+/** Плитка, открывающая внешнюю ссылку: обсуждение, статья и т. п. */
+export interface UrlMenuItem extends MenuItemBase {
+  kind: 'link';
+  url: string;
+}
+
+export type MenuItem = ModalMenuItem | LinkMenuItem | UrlMenuItem;
 
 export const isModalItem = (item: MenuItem): item is ModalMenuItem => item.kind === 'modal';
 
@@ -72,14 +78,13 @@ export const MENU_ITEMS: MenuItem[] = [
     blocks: [{ type: 'text', value: 'привет мир' }],
   },
   {
-    kind: 'modal',
+    kind: 'link',
     id: 'distribution',
     title: 'Распределение',
     image: hatImage,
     widgetImage: hatWidgetImage,
     accent: '#2D3343',
-    modalTitle: 'Распределение',
-    blocks: [{ type: 'text', value: 'привет мир' }],
+    url: 'https://vk.ru/topic-127125958_46837734',
   },
   {
     kind: 'app',

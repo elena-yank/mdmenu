@@ -98,6 +98,9 @@ export const buildCommunityAppLink = (
  *   нужное модальное окно. Без `group_id` остаётся прямая ссылка с hash.
  */
 const menuItemLink = (appId: number, item: MenuItem, groupId?: number): string => {
+  if (item.kind === 'link') {
+    return item.url;
+  }
   if (item.kind === 'app') {
     return groupId ? buildCommunityAppLink(item.appId, groupId) : item.url;
   }
