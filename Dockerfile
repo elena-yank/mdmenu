@@ -24,6 +24,11 @@ ENV NODE_ENV=production \
     STATIC_DIR=/app/dist \
     DATA_DIR=/app/data
 
+# Серверу нужен только пакет `pg` для PostgreSQL, но ставим все production-
+# зависимости — так проще и надёжнее, чем собирать отдельный package.json.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+
 # Сборка Vite сделана с base: '/worldmenu/' — сервер раздаёт её по этому подпути.
 COPY --from=build /app/dist ./dist
 COPY server ./server

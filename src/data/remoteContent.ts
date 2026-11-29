@@ -27,6 +27,15 @@ export type PublishResult =
   | { ok: true }
   | { ok: false; error: string; offline?: boolean };
 
+/**
+ * Коды ответа, означающие «серверного хранилища сейчас нет» (неверный путь,
+ * API не запущен, прокси не достучался, база недоступна). В этом случае
+ * правки нужно сохранить локально, а не выбрасывать.
+ */
+const STORAGE_UNAVAILABLE_STATUSES = new Set([
+  404, 405, 500, 501, 502, 503, 504,
+]);
+
 /** Версия, уже применённая в этом сеансе: не дёргаем React зря при опросе. */
 let lastAppliedUpdatedAt: string | null = null;
 
@@ -40,6 +49,12 @@ const requestSnapshot = async (): Promise<SnapshotPayload | null> => {
 
   if (!response.ok) {
     throw new Error(`Сервер вернул ${response.status}`);
+  }
+
+  // Если вместо API пришёл index.html (SPA-фолбэк), это не снимок данных.
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) {
+    throw new Error('Сервер вернул не JSON — API содержимого недоступен.');
   }
 
   const data = (await response.json()) as unknown;
@@ -126,6 +141,18 @@ export const publishContent = async (
     .catch(() => null)) as SnapshotPayload | null;
 
   if (!response.ok) {
+    // Сервер не смог принять правки (не запущен, неверный путь, база лежит).
+    // Помечаем как offline: вызывающий код сохранит черновик локально.
+    if (STORAGE_UNAVAILABLE_STATUSES.has(response.status)) {
+      return {
+        ok: false,
+        offline: true,
+        error:
+          `Сервер хранения недоступен (код ${response.status}) — ` +
+          'изменения сохранены только в этом браузере.',
+      };
+    }
+
     return {
       ok: false,
       error: data?.error ?? `Не удалось опубликовать (код ${response.status}).`,

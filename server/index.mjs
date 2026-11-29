@@ -3,8 +3,9 @@
  *
  * Делает две вещи:
  *  1. раздаёт собранную статику из `dist` по подпути `/worldmenu/`;
- *  2. хранит опубликованное содержимое (`content` + `links`) в JSON-файле
- *     и отдаёт его всем клиентам (включая WebView ВКонтакте).
+ *  2. хранит опубликованное содержимое (`content` + `links`) в PostgreSQL
+ *     (если задан `DATABASE_URL`) или в JSON-файле, и отдаёт его всем
+ *     клиентам (включая WebView ВКонтакте).
  *
  * Без этого правки из админки жили только в localStorage браузера
  * администратора и не попадали в приложение ВК.
@@ -16,13 +17,28 @@
  *  - BASE_PATH     — подпуть приложения (по умолчанию `/worldmenu`);
  *  - STATIC_DIR    — папка со сборкой (по умолчанию `./dist`);
  *  - DATA_DIR      — папка с данными (по умолчанию `./data`);
+ *  - DATABASE_URL  — строка подключения PostgreSQL, например
+ *                    `postgresql://postgres:password@localhost:5432/vidget`.
+ *                    Если задана — содержимое хранится в базе (и дублируется
+ *                    в JSON-файл как зеркало). Если нет — только в файле;
+ *  - DB_CONNECT_ATTEMPTS — сколько раз пробовать подключиться к базе
+ *                    при старте (по умолчанию 10, пауза 2 с);
+ *  - BACKUP_LIMIT  — сколько резервных копий хранить (по умолчанию 20);
  *  - ADMIN_PASSWORD — необязательный пароль в открытом виде; если задан,
  *                     используется вместо PBKDF2-хеша из `admin-password.json`;
  *  - MAX_BODY_BYTES — максимальный размер запроса с содержимым (по умолчанию 50 МБ).
  */
 import { createServer } from 'node:http';
 import { createReadStream, readFileSync } from 'node:fs';
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pbkdf2Sync, timingSafeEqual } from 'node:crypto';
@@ -34,8 +50,17 @@ const BASE_PATH = (process.env.BASE_PATH ?? '/worldmenu').replace(/\/+$/, '');
 const STATIC_DIR = resolve(process.env.STATIC_DIR || join(ROOT, 'dist'));
 const DATA_DIR = resolve(process.env.DATA_DIR || join(ROOT, 'data'));
 const DATA_FILE = join(DATA_DIR, 'content.json');
+const BACKUP_DIR = join(DATA_DIR, 'backups');
+const BACKUP_LIMIT = Number(process.env.BACKUP_LIMIT || 20);
 const MAX_BODY_BYTES = Number(process.env.MAX_BODY_BYTES || 50 * 1024 * 1024);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+
+const DATABASE_URL = process.env.DATABASE_URL || '';
+const DB_CONNECT_ATTEMPTS = Number(process.env.DB_CONNECT_ATTEMPTS || 10);
+const DB_TABLE = 'app_content';
+
+/** Пул PostgreSQL. `null` — храним содержимое в JSON-файле. */
+let pool = null;
 
 const PASSWORD_CONFIG = JSON.parse(
   readFileSync(join(ROOT, 'admin-password.json'), 'utf8'),
@@ -132,8 +157,8 @@ const readRequestBody = (req, limit) =>
     req.on('error', rejectBody);
   });
 
-/** Читает сохранённое содержимое. Если файла нет — возвращает пустой снимок. */
-const readSnapshot = async () => {
+/** Снимок из JSON-файла: используется как зеркало и как резервный вариант. */
+const readFileSnapshot = async () => {
   try {
     const raw = await readFile(DATA_FILE, 'utf8');
     const parsed = JSON.parse(raw);
@@ -144,18 +169,230 @@ const readSnapshot = async () => {
     };
   } catch (error) {
     if (error?.code !== 'ENOENT') {
-      console.warn('[server] не удалось прочитать данные:', error);
+      console.warn('[server] не удалось прочитать данные из файла:', error.message);
     }
     return { content: null, links: null, updatedAt: null };
   }
 };
 
-/** Атомарно сохраняет содержимое: временный файл + rename. */
-const writeSnapshot = async (snapshot) => {
+/** Преобразует строку таблицы PostgreSQL в снимок для API. */
+const rowToSnapshot = (row) => {
+  if (!row) {
+    return null;
+  }
+
+  const updated = row.updated_at;
+  return {
+    content: row.content ?? null,
+    links: row.links ?? null,
+    updatedAt:
+      updated instanceof Date
+        ? updated.toISOString()
+        : typeof updated === 'string'
+          ? new Date(updated).toISOString()
+          : null,
+  };
+};
+
+/** Атомарно сохраняет содержимое в JSON-файл: временный файл + rename. */
+const writeFileSnapshot = async (snapshot) => {
   await mkdir(DATA_DIR, { recursive: true });
   const tmpFile = `${DATA_FILE}.${process.pid}.${Date.now()}.tmp`;
   await writeFile(tmpFile, JSON.stringify(snapshot, null, 2), 'utf8');
   await rename(tmpFile, DATA_FILE);
+};
+
+/** Удаляет старые резервные копии, оставляя последние BACKUP_LIMIT. */
+const pruneBackups = async () => {
+  try {
+    const entries = await readdir(BACKUP_DIR);
+    const files = entries
+      .filter((name) => /^content-.*\.json$/.test(name))
+      .sort();
+    const extra = files.length - BACKUP_LIMIT;
+    for (let index = 0; index < extra; index += 1) {
+      await unlink(join(BACKUP_DIR, files[index]));
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') {
+      console.warn('[server] не удалось почистить резервные копии:', error.message);
+    }
+  }
+};
+
+/**
+ * Резервная копия предыдущей версии. Пишется при каждом сохранении и не
+ * зависит от основного хранилища — страховка от случайной перезаписи.
+ */
+const backupSnapshot = async (snapshot) => {
+  if (!snapshot || (!snapshot.content && !snapshot.links)) {
+    return;
+  }
+
+  try {
+    await mkdir(BACKUP_DIR, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    await writeFile(
+      join(BACKUP_DIR, `content-${stamp}.json`),
+      JSON.stringify(snapshot, null, 2),
+      'utf8',
+    );
+    await pruneBackups();
+  } catch (error) {
+    console.warn('[server] не удалось создать резервную копию:', error.message);
+  }
+};
+
+/** Читает содержимое: PostgreSQL → JSON-файл → пустой снимок. */
+const readSnapshot = async () => {
+  if (pool) {
+    try {
+      const { rows } = await pool.query(
+        `SELECT content, links, updated_at FROM ${DB_TABLE} WHERE id = 1`,
+      );
+      const snapshot = rowToSnapshot(rows[0]);
+      if (snapshot && (snapshot.content || snapshot.links)) {
+        return snapshot;
+      }
+    } catch (error) {
+      console.warn(
+        '[server] PostgreSQL: не удалось прочитать данные:',
+        error.message,
+      );
+    }
+  }
+
+  return readFileSnapshot();
+};
+
+/**
+ * Сохраняет снимок. Если подключён PostgreSQL — пишет в таблицу и дублирует
+ * в JSON-файл; если база недоступна — остаётся файл, чтобы ничего не потерять.
+ */
+const writeSnapshot = async (snapshot) => {
+  if (pool) {
+    try {
+      const { rows } = await pool.query(
+        `INSERT INTO ${DB_TABLE} (id, content, links, updated_at)
+         VALUES (1, $1::jsonb, $2::jsonb, now())
+         ON CONFLICT (id) DO UPDATE
+           SET content = EXCLUDED.content,
+               links = EXCLUDED.links,
+               updated_at = now()
+         RETURNING content, links, updated_at`,
+        [JSON.stringify(snapshot.content), JSON.stringify(snapshot.links)],
+      );
+      const saved = rowToSnapshot(rows[0]) ?? snapshot;
+      // Зеркало в файл: быстрый откат и работа без базы.
+      await writeFileSnapshot(saved).catch((error) =>
+        console.warn('[server] не удалось записать зеркало:', error.message),
+      );
+      return saved;
+    } catch (error) {
+      console.error(
+        '[server] PostgreSQL: не удалось сохранить, пишу в JSON-файл:',
+        error.message,
+      );
+    }
+  }
+
+  await writeFileSnapshot(snapshot);
+  return snapshot;
+};
+
+/** Подключение к PostgreSQL с повторами: база может стартовать позже. */
+const initPostgres = async () => {
+  let pg;
+  try {
+    pg = await import('pg');
+  } catch {
+    console.error(
+      '[server] DATABASE_URL задан, но пакет "pg" не установлен — ' +
+        'работаю с JSON-файлом. Выполните `npm install`.',
+    );
+    return false;
+  }
+
+  pool = new pg.default.Pool({
+    connectionString: DATABASE_URL,
+    max: 5,
+    connectionTimeoutMillis: 5000,
+  });
+  pool.on('error', (error) => {
+    console.error('[server] ошибка соединения PostgreSQL:', error.message);
+  });
+
+  for (let attempt = 1; attempt <= DB_CONNECT_ATTEMPTS; attempt += 1) {
+    try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS ${DB_TABLE} (
+          id smallint PRIMARY KEY DEFAULT 1,
+          content jsonb,
+          links jsonb,
+          updated_at timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT ${DB_TABLE}_single_row CHECK (id = 1)
+        )
+      `);
+      return true;
+    } catch (error) {
+      console.warn(
+        `[server] PostgreSQL недоступен (попытка ${attempt}/${DB_CONNECT_ATTEMPTS}): ${error.message}`,
+      );
+      if (attempt === DB_CONNECT_ATTEMPTS) {
+        await pool.end().catch(() => {});
+        pool = null;
+        return false;
+      }
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 2000));
+    }
+  }
+
+  return false;
+};
+
+/**
+ * Готовит хранилище к работе: подключает PostgreSQL и переносит туда данные
+ * из старого JSON-файла, если таблица ещё пуста.
+ */
+const prepareStorage = async () => {
+  if (DATABASE_URL) {
+    await initPostgres();
+  }
+
+  if (pool) {
+    try {
+      const { rows } = await pool.query(
+        `SELECT content, links, updated_at FROM ${DB_TABLE} WHERE id = 1`,
+      );
+      const existing = rowToSnapshot(rows[0]);
+
+      if (existing && (existing.content || existing.links)) {
+        // Держим файловое зеркало свежим на случай проблем с базой.
+        await writeFileSnapshot(existing).catch(() => {});
+        console.log('[server] хранилище: PostgreSQL (данные загружены)');
+        return;
+      }
+
+      const legacy = await readFileSnapshot();
+      if (legacy.content || legacy.links) {
+        await writeSnapshot(legacy);
+        console.log(
+          '[server] хранилище: PostgreSQL (данные перенесены из JSON-файла)',
+        );
+        return;
+      }
+
+      console.log('[server] хранилище: PostgreSQL (пусто — ждём публикацию)');
+      return;
+    } catch (error) {
+      console.warn(
+        '[server] PostgreSQL: ошибка инициализации хранилища:',
+        error.message,
+      );
+    }
+  }
+
+  console.log(`[server] хранилище: JSON-файл ${DATA_FILE}`);
 };
 
 const getAuthPassword = (req) => {
@@ -217,6 +454,15 @@ const handleApi = async (req, res) => {
     return;
   }
 
+  // Защита от случайной публикации пустого снимка (например, из-за сбоя
+  // клиента): пустая публикация не должна затирать уже сохранённые данные.
+  if (parsed.content == null && parsed.links == null) {
+    sendJson(res, 400, {
+      error: 'Пустой снимок: нечего сохранять.',
+    });
+    return;
+  }
+
   const snapshot = {
     content: parsed.content ?? null,
     links: parsed.links ?? null,
@@ -224,14 +470,16 @@ const handleApi = async (req, res) => {
   };
 
   try {
-    await writeSnapshot(snapshot);
+    // Предыдущая версия уходит в резервные копии перед перезаписью.
+    const previous = await readSnapshot();
+    const saved = await writeSnapshot(snapshot);
+    await backupSnapshot(previous);
+    sendJson(res, 200, saved);
   } catch (error) {
     console.error('[server] не удалось сохранить содержимое:', error);
     sendJson(res, 500, { error: 'Не удалось сохранить содержимое на сервере.' });
     return;
   }
-
-  sendJson(res, 200, snapshot);
 };
 
 const serveStatic = async (req, res, relativePath) => {
@@ -359,8 +607,28 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(
-    `[server] http://0.0.0.0:${PORT}${BASE_PATH}/ — статика: ${STATIC_DIR}, данные: ${DATA_FILE}`,
-  );
+/** Корректно закрывает пул соединений при остановке контейнера. */
+const shutdown = async () => {
+  if (pool) {
+    await pool.end().catch(() => {});
+  }
+  process.exit(0);
+};
+
+process.on('SIGTERM', () => void shutdown());
+process.on('SIGINT', () => void shutdown());
+
+const start = async () => {
+  await prepareStorage();
+  server.listen(PORT, () => {
+    console.log(
+      `[server] http://0.0.0.0:${PORT}${BASE_PATH}/ — статика: ${STATIC_DIR}, ` +
+        `данные: ${pool ? 'PostgreSQL' : DATA_FILE}`,
+    );
+  });
+};
+
+start().catch((error) => {
+  console.error('[server] не удалось запустить сервер:', error);
+  process.exit(1);
 });

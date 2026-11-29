@@ -11,13 +11,27 @@ services:
       # Если нужен прямой доступ по сети — замените на '8087:80'.
       - '127.0.0.1:8087:80'
     volumes:
-      # Опубликованное содержимое (content + links). Без тома правки
-      # админки пропадут при пересборке контейнера.
+      # Файловое зеркало и резервные копии (data/backups). Даже если
+      # основное хранилище — PostgreSQL, этот том нужен для бэкапов.
       - worldmenu-data:/app/data
-    # environment:
-    #   # Необязательно: пароль в открытом виде вместо PBKDF2-хеша
-    #   # из admin-password.json. Обычно не нужен.
-    #   ADMIN_PASSWORD: ''
+    extra_hosts:
+      # Чтобы контейнер видел PostgreSQL, запущенный на хосте, по имени
+      # host.docker.internal (в Linux без этого имени нет).
+      - 'host.docker.internal:host-gateway'
+    environment:
+      # Строка подключения PostgreSQL. Берётся из .env в папке проекта
+      # (см. .env.example). Пустое значение — хранение в JSON-файле.
+      #
+      # ВАЖНО: внутри контейнера localhost — это сам контейнер, а не хост.
+      # Если PostgreSQL запущен на хосте, используйте host.docker.internal:
+      #   DATABASE_URL=postgresql://postgres:password@host.docker.internal:5432/vidget
+      # Если база поднята отдельным сервисом compose — используйте его имя:
+      #   DATABASE_URL=postgresql://postgres:password@db:5432/vidget
+      DATABASE_URL: ${DATABASE_URL:-}
+      DB_CONNECT_ATTEMPTS: ${DB_CONNECT_ATTEMPTS:-10}
+      # Необязательно: пароль в открытом виде вместо PBKDF2-хеша
+      # из admin-password.json. Обычно не нужен.
+      # ADMIN_PASSWORD: ''
 
 volumes:
   worldmenu-data:

@@ -77,6 +77,20 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
     void ensurePublished(adminPassword);
   }, [adminPassword]);
 
+  // Предупреждаем о закрытии/перезагрузке страницы с несохранёнными правками,
+  // чтобы часы работы в редакторе не пропали из-за случайного закрытия вкладки.
+  useEffect(() => {
+    if (!dirty) {
+      return undefined;
+    }
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [dirty]);
+
   const activeModalId = activeTab === 'links' ? null : activeTab;
   const active: ModalContent | null = activeModalId
     ? draft[activeModalId]
@@ -129,14 +143,19 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
       return;
     }
 
-    // Сервер недоступен: сохраняем в локальный кеш, чтобы не потерять правки.
-    if (result.offline) {
-      saveContent(draft);
-      saveLinks(linkDraft);
-      setDirty(false);
-    }
-
-    setStatus({ kind: 'error', text: result.error });
+    // Публикация не удалась (сервер недоступен, база лежит, неверный пароль —
+    // неважно). Черновик всегда сохраняем в локальный кеш, чтобы многочасовые
+    // правки не пропали. Если сервер вернётся, достаточно нажать «Сохранить».
+    saveContent(draft);
+    saveLinks(linkDraft);
+    setDirty(false);
+    setStatus({
+      kind: 'error',
+      text:
+        `${result.error} Черновик сохранён в этом браузере: данные не потеряны, ` +
+        'но на другие устройства и в приложение ВК пока не попали. ' +
+        'Исправьте причину и нажмите «Сохранить» ещё раз.',
+    });
   };
 
   const handleReset = async () => {
