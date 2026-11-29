@@ -18,17 +18,6 @@ export type ModalBlock =
   | {
       type: 'contacts';
       items: { label: string; value: string; href?: string }[];
-    }
-  | {
-      /**
-       * Встроенное мини-приложение VK.
-       * VK может запретить встраивание (X-Frame-Options), поэтому
-       * `fallbackUrl` показывается как запасная ссылка.
-       */
-      type: 'iframe';
-      src: string;
-      title?: string;
-      fallbackUrl?: string;
     };
 
 interface MenuItemBase {
@@ -93,27 +82,14 @@ export const MENU_ITEMS: MenuItem[] = [
     blocks: [{ type: 'text', value: 'привет мир' }],
   },
   {
-    kind: 'modal',
+    kind: 'app',
     id: 'stick',
     title: 'Получить палочку',
     image: wandImage,
     widgetImage: wandWidgetImage,
     accent: '#262322',
-    modalTitle: 'Получить палочку',
-    blocks: [
-      {
-        // Прямой адрес самого мини-приложения. Из ссылки запуска удалены
-        // персональные и сессионные параметры (vk_user_id, sign, vk_ts,
-        // vk_is_app_user, vk_is_favorite и т.п.) — в коде их хранить нельзя.
-        // Приложение разрешает встраивание только с доменов VK (CSP
-        // frame-ancestors), поэтому fallback открывает его в новой вкладке.
-        type: 'iframe',
-        src: 'https://ollivanders.aurorhq.ru/?vk_app_id=54660044&vk_language=ru&vk_platform=desktop_web&vk_ref=left_nav',
-        title: 'Получить палочку',
-        fallbackUrl:
-          'https://ollivanders.aurorhq.ru/?vk_app_id=54660044&vk_language=ru&vk_platform=desktop_web&vk_ref=left_nav',
-      },
-    ],
+    appId: 54660044,
+    url: 'https://vk.ru/app54660044',
   },
   {
     kind: 'modal',
