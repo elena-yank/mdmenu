@@ -157,6 +157,38 @@ docker run -d -p 127.0.0.1:8087:80 -v worldmenu-data:/app/data \
 контейнера. Если задан `DATABASE_URL`, основным хранилищем становится
 PostgreSQL (см. [«Хранение в PostgreSQL»](#хранение-в-postgresql)).
 
+#### Если запускаете через `docker run` — том обязателен
+
+`docker run` **не читает** `docker-compose.yml`, поэтому том нужно указывать
+явно. Без `-v` Docker из-за `VOLUME ["/app/data"]` в Dockerfile создаёт
+**анонимный** том. При `docker rm` контейнера он остаётся «висячим», а новый
+контейнер получает пустой — правки админки выглядят «сброшенными».
+
+```bash
+sudo docker rm -f vidget-container
+sudo docker run -d --restart=always \
+  --name vidget-container \
+  --network=host \
+  -e PORT=8087 \
+  -e DATABASE_URL="postgresql://postgres:password@localhost:5432/vidget" \
+  -v vidget-data:/app/data \
+  vidget
+```
+
+Или готовым скриптом: [`deploy/run-container.sh`](deploy/run-container.sh).
+Он всегда монтирует именованный том и не удаляет старые анонимные тома.
+
+Проверить, что данные действительно переживут пересоздание контейнера:
+
+```bash
+curl -s http://127.0.0.1:8087/worldmenu/api/content | head -c 300
+```
+
+В ответе должно быть `"persistent":true`. Если `false` — правки лежат в
+анонимном томе или в слое контейнера, и следующий `docker rm` их снова
+потеряет. В админке рядом с заголовком показывается то же самое
+(«Хранилище: …») и красное предупреждение.
+
 > ⚠️ Данные пропадут, если удалить том: `docker compose down -v`,
 > `docker volume rm worldmenu-data` или запуск под другим именем проекта.
 > Для надёжности подключите PostgreSQL и периодически делайте
@@ -233,21 +265,52 @@ docker compose logs --tail=30 worldmenu
 
 ### Восстановление потерянных правок
 
+Порядок — от самого быстрого к самому надёжному.
+
 1. **Тот же браузер, где редактировали.** Правки всегда дублируются в
-   `localStorage` (`worldmenu:content:v1` и `worldmenu:links:v1`). Откройте
-   админку в этом браузере — черновик подхватится, затем нажмите
-   **«Сохранить»**. Не очищайте данные сайта до этого шага.
-2. **Резервные копии на сервере.** В томе `worldmenu-data` лежат
-   `backups/content-*.json`. Посмотреть и достать нужную версию:
+   `localStorage` (`worldmenu:content:v1` и `worldmenu:links:v1`), даже если
+   публикация на сервер не удалась. Откройте админку в этом браузере: если
+   сервер пуст, черновик опубликуется автоматически. Если нет — сначала
+   нажмите **«Экспорт JSON»** (получите копию), затем **«Сохранить»**.
+   Не очищайте данные сайта до этого шага.
+2. **PostgreSQL.** Если контейнер запущен с `DATABASE_URL`, правки могли
+   сохраниться в базе и никуда не пропадали — просто сервер к ней не
+   подключился. Проверьте:
 
    ```bash
-   docker compose exec worldmenu ls -lt /app/data/backups | head
-   docker compose cp worldmenu:/app/data/backups/content-2026-11-29T19-00-00-000Z.json ./restore.json
+   sudo -u postgres psql -d vidget \
+     -c "select updated_at, length(content::text) as bytes from app_content;"
+   ```
+
+   Если строка есть, смотрите логи: `sudo docker logs vidget-container | head -40`.
+   Сообщение `DATABASE_URL задан, но PostgreSQL недоступен` означает, что база
+   не поднялась или неверна строка подключения.
+3. **Анонимные тома Docker (`docker run` без `-v`).** Каждый перезапуск
+   создавал новый том, а старый остался на сервере. Найти и достать данные:
+
+   ```bash
+   sudo ./deploy/find-lost-data.sh ./restore.json
+   ```
+
+   Скрипт переберёт «висячие» тома, покажет `content.json` и `backups/`,
+   а с аргументом — скопирует самый свежий снимок в `restore.json`.
+   Дальше в админке: **«Импорт JSON»** → `restore.json` → **«Сохранить»**.
+4. **Резервные копии в томе.** Если контейнер запущен с томом, бэкапы лежат
+   в `/app/data/backups`:
+
+   ```bash
+   sudo docker exec vidget-container ls -lt /app/data/backups | head
+   sudo docker cp vidget-container:/app/data/backups/content-2026-11-29T19-00-00-000Z.json ./restore.json
    ```
 
    Затем в админке — **«Импорт JSON»** → выбрать `restore.json` → **«Сохранить»**.
-3. **Экспорт, сделанный заранее.** Кнопка **«Экспорт JSON»** в админке —
+5. **Экспорт, сделанный заранее.** Кнопка **«Экспорт JSON»** в админке —
    самый простой способ иметь копию вне сервера.
+
+> ⚠️ Сначала перезапустите контейнер с постоянным томом
+> ([`deploy/run-container.sh`](deploy/run-container.sh)), и только потом
+> публикуйте восстановленные данные. Новый контейнер без `-v` снова пишет в
+> пустой анонимный том, и следующий `docker rm` опять всё сотрёт.
 
 ### Внешний nginx на сервере
 

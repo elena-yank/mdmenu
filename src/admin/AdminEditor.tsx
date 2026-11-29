@@ -21,7 +21,13 @@ import {
   useTileLinks,
 } from '../data/linkStore';
 import type { EditableTileId, TileLink, TileLinksMap } from '../data/linkStore';
-import { ensurePublished, publishContent } from '../data/remoteContent';
+import {
+  detectStorage,
+  ensurePublished,
+  getStorageInfo,
+  publishContent,
+} from '../data/remoteContent';
+import type { StorageInfo } from '../data/remoteContent';
 import { blocksToHtml } from '../data/html';
 import { ModalBlocks } from '../components/ModalBlocks';
 import { AdminGate } from './AdminGate';
@@ -58,6 +64,9 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showPreview, setShowPreview] = useState(true);
+  // Куда сервер реально пишет правки: PostgreSQL / именованный том / опасный
+  // файл без тома. Показываем администратору, чтобы потери не повторялись.
+  const [storage, setStorage] = useState<StorageInfo | null>(getStorageInfo());
   // Для страницы «Информация» по умолчанию открыт визуальный редактор,
   // как в текстовом процессоре; можно переключиться на структурные блоки.
   const [infoMode, setInfoMode] = useState<'visual' | 'blocks'>('visual');
@@ -76,6 +85,19 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
   useEffect(() => {
     void ensurePublished(adminPassword);
   }, [adminPassword]);
+
+  // Узнаём у сервера, переживут ли правки пересоздание контейнера.
+  useEffect(() => {
+    let cancelled = false;
+    void detectStorage().then((info) => {
+      if (!cancelled && info) {
+        setStorage(info);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Предупреждаем о закрытии/перезагрузке страницы с несохранёнными правками,
   // чтобы часы работы в редакторе не пропали из-за случайного закрытия вкладки.
@@ -140,6 +162,7 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
         text: 'Содержимое опубликовано — изменения придут во все клиенты, включая приложение ВК.',
       });
       setDirty(false);
+      void detectStorage().then((info) => info && setStorage(info));
       return;
     }
 
@@ -221,16 +244,74 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
 
   const showPreviewPanel = showPreview && active !== null;
 
+  // Подпись о хранилище: сразу видно, где лежат правки.
+  const storageLabel = (() => {
+    if (!storage) {
+      return null;
+    }
+    if (storage.storage === 'postgres') {
+      return 'PostgreSQL';
+    }
+    if (storage.dataMount === 'named') {
+      return `файл · том ${storage.dataVolumeName ?? ''}`.trim();
+    }
+    if (storage.dataMount === 'bind') {
+      return 'файл · папка хоста';
+    }
+    if (storage.dataMount === 'anonymous') {
+      return 'файл · анонимный том';
+    }
+    return 'файл · без тома';
+  })();
+
+  // Предупреждение, если данные не переживут пересоздание контейнера.
+  const storageWarning = (() => {
+    if (!storage) {
+      return null;
+    }
+    if (storage.storage === 'file' && storage.databaseConfigured) {
+      return (
+        'DATABASE_URL задан, но PostgreSQL недоступен — данные пишутся в файл. ' +
+        'Проверьте, что база запущена и строка подключения верна.'
+      );
+    }
+    if (storage.storage === 'file' && !storage.persistent) {
+      return (
+        'Данные сохраняются в файл без постоянного тома: после пересоздания ' +
+        'контейнера правки пропадут. Запустите контейнер с ' +
+        '-v vidget-data:/app/data.'
+      );
+    }
+    return null;
+  })();
+
   return (
     <div className="admin">
       <header className="admin__header">
         <div>
           <h1 className="admin__title">Редактор содержимого</h1>
+          {storageLabel ? (
+            <span
+              className={
+                storage?.persistent
+                  ? 'admin__storage admin__storage--ok'
+                  : 'admin__storage admin__storage--danger'
+              }
+            >
+              Хранилище: {storageLabel}
+            </span>
+          ) : null}
         </div>
         <a className="admin-btn" href={import.meta.env.BASE_URL}>
           ← В меню
         </a>
       </header>
+
+      {storageWarning ? (
+        <div className="admin__status admin__status--error">
+          <span>{storageWarning}</span>
+        </div>
+      ) : null}
 
       <div className="admin__toolbar">
         <nav className="admin__tabs">
@@ -370,15 +451,6 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
 
                 {isInfoTab && infoMode === 'visual' ? (
                   <>
-                    <p className="admin-hint">
-                      Пишите как в обычном текстовом редакторе: выделяйте
-                      фрагменты и применяйте жирный, курсив, ссылки, картинки,
-                      списки и выравнивание. Чтобы изменить уже вставленную
-                      картинку, нажмите на неё — появится панель с размером,
-                      выравниванием, перемещением и удалением. При первом
-                      изменении содержимое сохранится единым размеченным
-                      текстом.
-                    </p>
                     <RichTextEditor
                       value={infoHtml}
                       onChange={(html) =>

@@ -763,6 +763,30 @@ a.modal-contact__value:hover {
   line-height: 1.5;
 }
 
+.admin__storage {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid #2a3342;
+  background: #161c25;
+  color: #9aa7ba;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.admin__storage--ok {
+  border-color: #1f5c34;
+  background: #13351f;
+  color: #7ee2a8;
+}
+
+.admin__storage--danger {
+  border-color: #6b252b;
+  background: #3a1518;
+  color: #ff9a94;
+}
+
 .admin__toolbar {
   display: flex;
   align-items: center;

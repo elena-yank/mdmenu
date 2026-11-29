@@ -29,7 +29,7 @@
  *  - MAX_BODY_BYTES — максимальный размер запроса с содержимым (по умолчанию 50 МБ).
  */
 import { createServer } from 'node:http';
-import { createReadStream, readFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import {
   mkdir,
   readFile,
@@ -61,6 +61,107 @@ const DB_TABLE = 'app_content';
 
 /** Пул PostgreSQL. `null` — храним содержимое в JSON-файле. */
 let pool = null;
+
+/** Запущены ли мы внутри контейнера (нужно для проверки тома данных). */
+const IN_DOCKER = existsSync('/.dockerenv');
+
+/**
+ * Как смонтирован каталог данных.
+ *
+ * Это критично для сохранности правок: если контейнер запущен без `-v`,
+ * Docker создаёт АНОНИМНЫЙ том (из-за `VOLUME` в Dockerfile). При удалении
+ * контейнера такой том остаётся «висячим», а новый контейнер получает
+ * пустой — именно так правки админки и «сбрасываются» после пересоздания.
+ *
+ * Возвращает:
+ *  - `named`     — именованный том (`-v vidget-data:/app/data`) — безопасно;
+ *  - `bind`      — папка хоста (`-v /opt/vidget/data:/app/data`) — безопасно;
+ *  - `anonymous` — анонимный том Docker — данные привязаны к контейнеру;
+ *  - `none`      — том не смонтирован, пишем в слой контейнера;
+ *  - `unknown`   — не удалось определить (не Linux, нет /proc).
+ */
+const detectDataMount = () => {
+  try {
+    const mountInfo = readFileSync('/proc/self/mountinfo', 'utf8');
+    const line = mountInfo
+      .split('\n')
+      .find((entry) => entry.split(' ')[4] === DATA_DIR);
+    if (!line) {
+      return { kind: 'none' };
+    }
+
+    // Поле 4 (индекс 3) — корень монтирования внутри устройства.
+    const root = line.split(' ')[3] ?? '';
+    const anonymous = root.match(/\/volumes\/([0-9a-f]{64})\/_data$/);
+    if (anonymous) {
+      return { kind: 'anonymous' };
+    }
+    const named = root.match(/\/volumes\/([^/]+)\/_data$/);
+    if (named) {
+      return { kind: 'named', name: named[1] };
+    }
+    if (root.startsWith('/')) {
+      return { kind: 'bind', path: root };
+    }
+  } catch {
+    // Не Linux или /proc недоступен — просто не знаем.
+  }
+  return { kind: 'unknown' };
+};
+
+/**
+ * Сведения о хранилище для API и логов. Клиент показывает их в админке,
+ * чтобы администратор сразу видел, переживут ли правки пересоздание
+ * контейнера.
+ */
+const getStorageInfo = () => {
+  const mount = detectDataMount();
+  return {
+    storage: pool ? 'postgres' : 'file',
+    databaseConfigured: Boolean(DATABASE_URL),
+    dataMount: mount.kind,
+    dataVolumeName: mount.name ?? null,
+    // В PostgreSQL данные живут отдельно от контейнера. Файл — только
+    // на именованном томе или папке хоста. `unknown` — не Linux: считаем,
+    // что данные лежат на диске хоста (локальная разработка).
+    persistent:
+      Boolean(pool) ||
+      mount.kind === 'named' ||
+      mount.kind === 'bind' ||
+      mount.kind === 'unknown' ||
+      (mount.kind === 'none' && !IN_DOCKER),
+  };
+};
+
+/** Громко предупреждает о конфигурации, в которой правки можно потерять. */
+const warnAboutStorage = () => {
+  const info = getStorageInfo();
+
+  if (info.storage === 'file' && info.databaseConfigured) {
+    console.error(
+      '[server] ВНИМАНИЕ: DATABASE_URL задан, но PostgreSQL недоступен — ' +
+        'данные пишутся в JSON-файл. Проверьте, что база запущена и строка ' +
+        'подключения верна.',
+    );
+  }
+
+  if (info.storage === 'file' && info.dataMount === 'anonymous') {
+    console.error(
+      '[server] ВНИМАНИЕ: /app/data — АНОНИМНЫЙ том Docker. Он привязан к ' +
+        'текущему контейнеру: после `docker rm` новый контейнер получит пустой ' +
+        'том, и правки админки пропадут. Запускайте с ' +
+        '`-v vidget-data:/app/data`.',
+    );
+  }
+
+  if (info.storage === 'file' && info.dataMount === 'none' && IN_DOCKER) {
+    console.warn(
+      '[server] ВНИМАНИЕ: /app/data не смонтирован постоянным томом — при ' +
+        'пересоздании контейнера правки пропадут. Добавьте ' +
+        '`-v vidget-data:/app/data`.',
+    );
+  }
+};
 
 const PASSWORD_CONFIG = JSON.parse(
   readFileSync(join(ROOT, 'admin-password.json'), 'utf8'),
@@ -412,7 +513,9 @@ const getAuthPassword = (req) => {
 const handleApi = async (req, res) => {
   if (req.method === 'GET' || req.method === 'HEAD') {
     const snapshot = await readSnapshot();
-    sendJson(res, 200, snapshot);
+    // storage/dataMount/persistent — чтобы админка показала, переживут ли
+    // правки пересоздание контейнера.
+    sendJson(res, 200, { ...snapshot, ...getStorageInfo() });
     return;
   }
 
@@ -474,7 +577,7 @@ const handleApi = async (req, res) => {
     const previous = await readSnapshot();
     const saved = await writeSnapshot(snapshot);
     await backupSnapshot(previous);
-    sendJson(res, 200, saved);
+    sendJson(res, 200, { ...saved, ...getStorageInfo() });
   } catch (error) {
     console.error('[server] не удалось сохранить содержимое:', error);
     sendJson(res, 500, { error: 'Не удалось сохранить содержимое на сервере.' });
@@ -620,10 +723,17 @@ process.on('SIGINT', () => void shutdown());
 
 const start = async () => {
   await prepareStorage();
+  warnAboutStorage();
   server.listen(PORT, () => {
+    const info = getStorageInfo();
+    const mountLabel =
+      info.dataMount === 'named'
+        ? `том ${info.dataVolumeName ?? ''}`.trim()
+        : info.dataMount;
     console.log(
       `[server] http://0.0.0.0:${PORT}${BASE_PATH}/ — статика: ${STATIC_DIR}, ` +
-        `данные: ${pool ? 'PostgreSQL' : DATA_FILE}`,
+        `данные: ${pool ? 'PostgreSQL' : DATA_FILE}, ` +
+        `каталог данных: ${mountLabel}`,
     );
   });
 };

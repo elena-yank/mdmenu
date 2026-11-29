@@ -74,6 +74,17 @@ if (!token) {
   process.exit(1);
 }
 
+/** Подсказки для типичных ошибок авторизации ключом сообщества. */
+const TOKEN_HINTS = {
+  5: 'Ключ недействителен или истёк. Создайте новый ключ сообщества.',
+  15: 'Нет доступа: ключ должен быть создан в этом сообществе с правом app_widget.',
+  27: [
+    'Сообщество отозвало доступ для этого ключа (ключ удалён, истёк или выпущен',
+    'для другого сообщества). Создайте новый ключ: «Управление» → «Работа с API» →',
+    '«Ключи доступа» → создать с правом «Управление виджетами сообщества» (app_widget).',
+  ].join('\n'),
+};
+
 /** Вызов метода VK API ключом сообщества. */
 const callApi = async (method, params) => {
   const body = new URLSearchParams({
@@ -87,7 +98,8 @@ const callApi = async (method, params) => {
 
   if (payload.error) {
     const { error_code: code, error_msg: message } = payload.error;
-    throw new Error(`${method}: ${message} (код ${code})`);
+    const hint = TOKEN_HINTS[code];
+    throw new Error(`${method}: ${message} (код ${code})${hint ? `\n${hint}` : ''}`);
   }
 
   return payload.response;
@@ -169,5 +181,7 @@ const main = async () => {
 
 main().catch((error) => {
   console.error(`\n${error.message}`);
-  process.exit(1);
+  // Не process.exit(): он обрывает незакрытые сокеты и на Windows роняет libuv
+  // с «Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)».
+  process.exitCode = 1;
 });

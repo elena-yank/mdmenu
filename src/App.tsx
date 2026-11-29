@@ -41,6 +41,14 @@ const isAdminContentRoute = (): boolean =>
 
 export const App = () => {
   const [activeModal, setActiveModal] = useState<string | null>(null);
+  /**
+   * Ключ модального дерева. Изменение значения полностью размонтирует и
+   * заново создаёт `ModalRoot`. Нужен для мобильных клиентов VK: при
+   * скрытии WebView VKUI не успевает доиграть анимацию закрытия окна, и
+   * «закрывающаяся» страница остаётся в разметке поверх следующей,
+   * перехватывая касания (нет скролла и не работают кнопки).
+   */
+  const [modalKey, setModalKey] = useState(0);
   const [installing, setInstalling] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const tileLinks = useTileLinks();
@@ -119,6 +127,12 @@ export const App = () => {
         // sessionStorage может быть недоступен — обойдёмся без него.
       }
     };
+
+    /**
+     * Был ли обработан уход приложения в фон. После него модальное дерево
+     * нужно пересоздать, чтобы избавиться от незавершённых переходов VKUI.
+     */
+    let hiddenHandled = false;
 
     /** Раздел, уже применённый из параметра запуска `hash`. */
     let appliedLaunchSection: string | null = null;
@@ -306,6 +320,15 @@ export const App = () => {
       }
       sectionBeforeHide = readLastSection();
       setActiveModal(null);
+      // VKUI закрывает окно анимацией и ждёт `transitionend`. В скрытом
+      // WebView анимации и таймеры замирают, событие не приходит, и
+      // «закрывающаяся» страница навсегда остаётся в разметке. При
+      // возврате её полноэкранная обёртка лежит поверх новой страницы и
+      // перехватывает касания: нет скролла и не работают кнопки.
+      // Пересоздаём модальное дерево, чтобы от этого состояния не
+      // осталось следа.
+      setModalKey((key) => key + 1);
+      hiddenHandled = true;
       // `closedSection` не сбрасываем: иначе после сворачивания WebView
       // закрытое окно может открыться снова из параметров запуска.
       fragmentSection = null;
@@ -323,6 +346,13 @@ export const App = () => {
     const handleRestore = () => {
       if (!isMobileClient()) {
         return;
+      }
+
+      if (hiddenHandled) {
+        // Страховка на случай, если скрытие и восстановление пришли до
+        // коммита React: начинаем с чистого модального дерева.
+        setModalKey((key) => key + 1);
+        hiddenHandled = false;
       }
 
       const previous = sectionBeforeHide ?? readLastSection();
@@ -509,7 +539,11 @@ export const App = () => {
         })}
       </div>
 
-      <InfoModal activeModal={activeModal} onClose={handleModalClose} />
+      <InfoModal
+        key={modalKey}
+        activeModal={activeModal}
+        onClose={handleModalClose}
+      />
 
       {toast && (
         <Snackbar

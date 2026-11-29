@@ -16,7 +16,26 @@ import type { TileLinksMap } from './linkStore';
 /** Эндпоинт API. `BASE_URL` всегда заканчивается на `/`. */
 const API_URL = `${import.meta.env.BASE_URL}api/content`;
 
-interface SnapshotPayload {
+/** Где сервер хранит опубликованное содержимое. */
+export type StorageKind = 'postgres' | 'file';
+
+/** Как смонтирован каталог данных контейнера. */
+export type DataMountKind = 'named' | 'anonymous' | 'bind' | 'none' | 'unknown';
+
+export interface StorageInfo {
+  storage: StorageKind;
+  /** Задан ли DATABASE_URL (даже если база сейчас недоступна). */
+  databaseConfigured: boolean;
+  dataMount: DataMountKind;
+  dataVolumeName: string | null;
+  /**
+   * Переживут ли правки пересоздание контейнера: PostgreSQL, именованный том
+   * или папка хоста — да; анонимный том или слой контейнера — нет.
+   */
+  persistent: boolean;
+}
+
+interface SnapshotPayload extends Partial<StorageInfo> {
   content?: unknown;
   links?: unknown;
   updatedAt?: string | null;
@@ -38,6 +57,25 @@ const STORAGE_UNAVAILABLE_STATUSES = new Set([
 
 /** Версия, уже применённая в этом сеансе: не дёргаем React зря при опросе. */
 let lastAppliedUpdatedAt: string | null = null;
+
+/** Последние сведения о хранилище, полученные от сервера. */
+let storageInfo: StorageInfo | null = null;
+
+/** Запоминает сведения о хранилище из ответа API. */
+const rememberStorage = (data: SnapshotPayload | null) => {
+  if (data && (data.storage === 'postgres' || data.storage === 'file')) {
+    storageInfo = {
+      storage: data.storage,
+      databaseConfigured: Boolean(data.databaseConfigured),
+      dataMount: data.dataMount ?? 'unknown',
+      dataVolumeName: data.dataVolumeName ?? null,
+      persistent: Boolean(data.persistent),
+    };
+  }
+};
+
+/** Сведения о хранилище, уже известные этому сеансу (может быть `null`). */
+export const getStorageInfo = (): StorageInfo | null => storageInfo;
 
 /** Запрашивает сохранённый снимок. Бросает ошибку, если сервер недоступен. */
 const requestSnapshot = async (): Promise<SnapshotPayload | null> => {
@@ -70,6 +108,8 @@ const applySnapshot = (data: SnapshotPayload | null): boolean => {
     return false;
   }
 
+  rememberStorage(data);
+
   let applied = false;
 
   if (data.content && typeof data.content === 'object') {
@@ -97,12 +137,27 @@ const applySnapshot = (data: SnapshotPayload | null): boolean => {
 export const loadPublishedContent = async (): Promise<boolean> => {
   try {
     const data = await requestSnapshot();
+    rememberStorage(data);
     if (data?.updatedAt && data.updatedAt === lastAppliedUpdatedAt) {
       return false;
     }
     return applySnapshot(data);
   } catch {
     return false;
+  }
+};
+
+/**
+ * Запрашивает у сервера сведения о хранилище (не трогая содержимое).
+ * Возвращает `null`, если сервер недоступен.
+ */
+export const detectStorage = async (): Promise<StorageInfo | null> => {
+  try {
+    const data = await requestSnapshot();
+    rememberStorage(data);
+    return storageInfo;
+  } catch {
+    return null;
   }
 };
 
