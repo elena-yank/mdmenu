@@ -1997,6 +1997,18 @@ a.modal-contact__value:hover {
   flex: 1 1 260px;
 }
 
+.admin-rating-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.admin-rating-group .admin-field {
+  flex: 1 1 220px;
+}
+
 .admin-rating-period {
   display: flex;
   flex-direction: column;

@@ -58,6 +58,8 @@ const DATA_FILE = join(DATA_DIR, 'content.json');
  * отдаётся публичным API — иначе токен утёк бы всем клиентам.
  */
 const RATING_TOKEN_FILE = join(DATA_DIR, 'rating-token.json');
+/** id сообщества для рейтинга, сохранённый из админки. */
+const RATING_CONFIG_FILE = join(DATA_DIR, 'rating-config.json');
 const BACKUP_DIR = join(DATA_DIR, 'backups');
 const BACKUP_LIMIT = Number(process.env.BACKUP_LIMIT || 20);
 const MAX_BODY_BYTES = Number(process.env.MAX_BODY_BYTES || 50 * 1024 * 1024);
@@ -736,6 +738,13 @@ const RATING_PERIOD_LABELS = {
 /** Москва — UTC+3 круглый год, поэтому смещение фиксированное. */
 const MOSCOW_OFFSET_MS = 3 * 60 * 60 * 1000;
 
+/** Приводит id сообщества к положительному числу (`-123`, `club123` → `123`). */
+const normalizeGroupId = (raw) => {
+  const digits = String(raw ?? '').replace(/\D+/g, '');
+  const id = Number(digits);
+  return Number.isInteger(id) && id > 0 ? id : 0;
+};
+
 /** Приводит баллы за активности к безопасным неотрицательным числам. */
 const normalizeWeights = (raw) => {
   const source = raw && typeof raw === 'object' ? raw : {};
@@ -888,6 +897,57 @@ const ensureRatingToken = async () => {
   return ratingTokenValue;
 };
 
+/** id сообщества: сначала сохранённый из админки, затем VK_RATING_GROUP_ID. */
+let ratingGroupIdValue = 0;
+let ratingGroupIdSource = null;
+let ratingGroupIdLoaded = false;
+
+const ensureRatingGroupId = async () => {
+  if (ratingGroupIdLoaded) {
+    return ratingGroupIdValue;
+  }
+  ratingGroupIdLoaded = true;
+
+  try {
+    const raw = await readFile(RATING_CONFIG_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    const id = Number(parsed?.groupId);
+    if (Number.isInteger(id) && id > 0) {
+      ratingGroupIdValue = id;
+      ratingGroupIdSource = 'file';
+      return id;
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') {
+      console.warn(
+        '[server] не удалось прочитать id сообщества для рейтинга:',
+        error.message,
+      );
+    }
+  }
+
+  if (VK_RATING_GROUP_ID) {
+    ratingGroupIdValue = VK_RATING_GROUP_ID;
+    ratingGroupIdSource = 'env';
+  }
+
+  return ratingGroupIdValue;
+};
+
+/** Сохраняет id сообщества из админки. */
+const saveRatingGroupId = async (groupId) => {
+  await mkdir(DATA_DIR, { recursive: true });
+  const tmpFile = `${RATING_CONFIG_FILE}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(tmpFile, JSON.stringify({ groupId }, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+  await rename(tmpFile, RATING_CONFIG_FILE);
+  ratingGroupIdValue = groupId;
+  ratingGroupIdSource = 'file';
+  ratingGroupIdLoaded = true;
+};
+
 /** Сохраняет токен из админки отдельным файлом (не попадает в API). */
 const saveRatingToken = async (token) => {
   await mkdir(DATA_DIR, { recursive: true });
@@ -973,7 +1033,7 @@ const callVk = async (method, params, attempt = 0) => {
 };
 
 /** Посты сообщества, опубликованные не раньше `since`. */
-const fetchVkPosts = async (since) => {
+const fetchVkPosts = async (groupId, since) => {
   const posts = [];
   const count = 100;
   let offset = 0;
@@ -981,7 +1041,7 @@ const fetchVkPosts = async (since) => {
 
   while (offset < total && posts.length < MAX_RATING_POSTS) {
     const response = await callVk('wall.get', {
-      owner_id: -VK_RATING_GROUP_ID,
+      owner_id: -groupId,
       count,
       offset,
       filter: 'all',
@@ -1017,7 +1077,7 @@ const fetchVkPosts = async (since) => {
 };
 
 /** Пользователи, поставившие лайк посту. */
-const fetchPostLikes = async (postId) => {
+const fetchPostLikes = async (groupId, postId) => {
   const users = [];
   const count = 1000;
   let offset = 0;
@@ -1026,7 +1086,7 @@ const fetchPostLikes = async (postId) => {
   while (offset < total) {
     const response = await callVk('likes.getList', {
       type: 'post',
-      owner_id: -VK_RATING_GROUP_ID,
+      owner_id: -groupId,
       item_id: postId,
       count,
       offset,
@@ -1047,7 +1107,7 @@ const fetchPostLikes = async (postId) => {
 };
 
 /** Комментарии под постом, написанные не раньше `since`. */
-const fetchPostComments = async (postId, since) => {
+const fetchPostComments = async (groupId, postId, since) => {
   const comments = [];
   const count = 100;
   let offset = 0;
@@ -1055,7 +1115,7 @@ const fetchPostComments = async (postId, since) => {
 
   while (offset < total) {
     const response = await callVk('wall.getComments', {
-      owner_id: -VK_RATING_GROUP_ID,
+      owner_id: -groupId,
       post_id: postId,
       count,
       offset,
@@ -1082,7 +1142,7 @@ const fetchPostComments = async (postId, since) => {
 };
 
 /** Участники опроса, прикреплённого к посту. */
-const fetchPollVoters = async (poll) => {
+const fetchPollVoters = async (groupId, poll) => {
   const voters = [];
   const count = 1000;
   let offset = 0;
@@ -1090,7 +1150,7 @@ const fetchPollVoters = async (poll) => {
 
   while (offset < total) {
     const response = await callVk('polls.getVoters', {
-      owner_id: Number(poll.owner_id) || -VK_RATING_GROUP_ID,
+      owner_id: Number(poll.owner_id) || -groupId,
       poll_id: poll.id,
       count,
       offset,
@@ -1160,10 +1220,11 @@ const computeRating = async (period, weights, custom) => {
     error.status = 400;
     throw error;
   }
-  if (!VK_RATING_GROUP_ID) {
+  const groupId = await ensureRatingGroupId();
+  if (!groupId) {
     const error = new Error(
-      'Не задан VK_RATING_GROUP_ID: неизвестно, для какого сообщества считать рейтинг. ' +
-        'Укажите id сообщества в переменных окружения контейнера.',
+      'Не задан id сообщества для рейтинга. Укажите его в «Настройках рейтинга» ' +
+        'в админке или в переменной VK_RATING_GROUP_ID.',
     );
     error.status = 400;
     throw error;
@@ -1179,7 +1240,7 @@ const computeRating = async (period, weights, custom) => {
 
   let posts;
   try {
-    posts = await fetchVkPosts(since);
+    posts = await fetchVkPosts(groupId, since);
   } catch (error) {
     const hint =
       error?.code === 5
@@ -1218,7 +1279,7 @@ const computeRating = async (period, weights, custom) => {
     }
 
     try {
-      const likers = await fetchPostLikes(post.id);
+      const likers = await fetchPostLikes(groupId, post.id);
       for (const userId of likers) {
         bump(likesByUser, Number(userId));
       }
@@ -1227,7 +1288,7 @@ const computeRating = async (period, weights, custom) => {
     }
 
     try {
-      const commenters = await fetchPostComments(post.id, since);
+      const commenters = await fetchPostComments(groupId, post.id, since);
       for (const userId of commenters) {
         bump(commentsByUser, userId);
       }
@@ -1245,7 +1306,7 @@ const computeRating = async (period, weights, custom) => {
         continue;
       }
       try {
-        const voters = await fetchPollVoters(poll);
+        const voters = await fetchPollVoters(groupId, poll);
         for (const userId of voters) {
           bump(pollsByUser, userId);
         }
@@ -1454,9 +1515,20 @@ const handleRatingTokenApi = async (req, res) => {
       return;
     }
 
+    // Вместе с токеном можно сразу сохранить id сообщества (при получении
+    // доступа через ВК он известен из параметров запуска).
+    const groupId = normalizeGroupId(parsed?.groupId);
+
     try {
       await saveRatingToken(token);
-      sendJson(res, 200, { configured: true, source: 'file' });
+      if (groupId) {
+        await saveRatingGroupId(groupId);
+      }
+      sendJson(res, 200, {
+        configured: true,
+        source: 'file',
+        groupId: groupId || null,
+      });
     } catch (error) {
       console.error('[server] не удалось сохранить токен рейтинга:', error);
       sendJson(res, 500, { error: 'Не удалось сохранить токен на сервере.' });
@@ -1479,6 +1551,60 @@ const handleRatingTokenApi = async (req, res) => {
   }
 
   res.setHeader('Allow', 'GET, HEAD, PUT, DELETE, OPTIONS');
+  sendJson(res, 405, { error: 'Метод не поддерживается.' });
+};
+
+/** API id сообщества для рейтинга (только для администратора). */
+const handleRatingConfigApi = async (req, res) => {
+  if (!verifyPassword(getAuthPassword(req))) {
+    sendJson(res, 401, { error: 'Неверный пароль администратора.' });
+    return;
+  }
+
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    const groupId = await ensureRatingGroupId();
+    sendJson(res, 200, {
+      groupId: groupId || null,
+      source: ratingGroupIdSource,
+    });
+    return;
+  }
+
+  if (req.method === 'PUT') {
+    let parsed;
+    try {
+      const raw = await readRequestBody(req, MAX_BODY_BYTES);
+      parsed = raw ? JSON.parse(raw) : {};
+    } catch (error) {
+      if (error?.code === 'TOO_LARGE') {
+        sendJson(res, 413, { error: 'Слишком большой запрос.' });
+        return;
+      }
+      sendJson(res, 400, { error: 'Тело запроса — не JSON.' });
+      return;
+    }
+
+    const groupId = normalizeGroupId(parsed?.groupId);
+    if (!groupId) {
+      sendJson(res, 400, {
+        error: 'Укажите числовой id сообщества, например 243292810.',
+      });
+      return;
+    }
+
+    try {
+      await saveRatingGroupId(groupId);
+      sendJson(res, 200, { groupId, source: 'file' });
+    } catch (error) {
+      console.error('[server] не удалось сохранить id сообщества:', error);
+      sendJson(res, 500, {
+        error: 'Не удалось сохранить id сообщества на сервере.',
+      });
+    }
+    return;
+  }
+
+  res.setHeader('Allow', 'GET, HEAD, PUT, OPTIONS');
   sendJson(res, 405, { error: 'Метод не поддерживается.' });
 };
 
@@ -1668,6 +1794,11 @@ const server = createServer(async (req, res) => {
 
     if (pathname === `${BASE_PATH}/api/rating/token`) {
       await handleRatingTokenApi(req, res);
+      return;
+    }
+
+    if (pathname === `${BASE_PATH}/api/rating/config`) {
+      await handleRatingConfigApi(req, res);
       return;
     }
 

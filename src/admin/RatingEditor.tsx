@@ -7,13 +7,15 @@ import {
 import type { RatingPeriod, RatingWeights } from '../data/ratingStore';
 import {
   clearRatingToken,
+  getRatingConfig,
   getRatingTokenStatus,
   refreshRating,
+  saveRatingGroupId,
   saveRatingSettings,
   saveRatingToken,
 } from '../data/remoteContent';
 import type { RatingTokenStatus } from '../data/remoteContent';
-import { getUserAccessToken } from '../vkBridge';
+import { getLaunchParams, getUserAccessToken } from '../vkBridge';
 import { Field, TextInput } from './AdminFields';
 
 type Status = { kind: 'ok' | 'error'; text: string };
@@ -89,6 +91,7 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
   const [tokenBusy, setTokenBusy] = useState(false);
   const [tokenMessage, setTokenMessage] = useState<Status | null>(null);
   const [manualToken, setManualToken] = useState('');
+  const [groupIdDraft, setGroupIdDraft] = useState('');
 
   // Сервер прислал новые настройки (например, с другого устройства),
   // а локальных правок нет — подхватываем их.
@@ -104,6 +107,11 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
     void getRatingTokenStatus(adminPassword).then((next) => {
       if (!cancelled) {
         setTokenStatus(next);
+      }
+    });
+    void getRatingConfig(adminPassword).then((config) => {
+      if (!cancelled && config?.groupId) {
+        setGroupIdDraft(String(config.groupId));
       }
     });
     return () => {
@@ -140,6 +148,7 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
     setTokenBusy(true);
     setTokenMessage(null);
 
+    const launch = await getLaunchParams();
     const access = await getUserAccessToken('wall');
     if (!access.ok) {
       setTokenBusy(false);
@@ -147,7 +156,11 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
       return;
     }
 
-    const saved = await saveRatingToken(access.token, adminPassword);
+    const saved = await saveRatingToken(
+      access.token,
+      adminPassword,
+      launch.groupId ?? undefined,
+    );
     setTokenBusy(false);
 
     if (!saved.ok) {
@@ -155,11 +168,39 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
       return;
     }
 
+    if (launch.groupId) {
+      setGroupIdDraft(String(launch.groupId));
+    }
     setTokenStatus({ configured: true, source: 'file' });
     setTokenMessage({
       kind: 'ok',
       text: 'Доступ к статистике получен. Теперь можно обновить рейтинг.',
     });
+  };
+
+  /** Сохраняет id сообщества, для которого считается рейтинг. */
+  const handleSaveGroupId = async () => {
+    const id = Number(groupIdDraft.replace(/\D+/g, ''));
+    if (!Number.isInteger(id) || id <= 0) {
+      setTokenMessage({
+        kind: 'error',
+        text: 'Укажите числовой id сообщества, например 243292810.',
+      });
+      return;
+    }
+
+    setTokenBusy(true);
+    setTokenMessage(null);
+    const result = await saveRatingGroupId(id, adminPassword);
+    setTokenBusy(false);
+
+    if (!result.ok) {
+      setTokenMessage({ kind: 'error', text: result.error });
+      return;
+    }
+
+    setGroupIdDraft(String(id));
+    setTokenMessage({ kind: 'ok', text: `ID сообщества ${id} сохранён.` });
   };
 
   /** Сохраняет токен, вставленный вручную (сервисный или пользовательский). */
@@ -361,6 +402,28 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
             </button>
           </div>
         </details>
+
+        <div className="admin-rating-group">
+          <Field label="ID сообщества для рейтинга">
+            <TextInput
+              value={groupIdDraft}
+              onChange={setGroupIdDraft}
+              placeholder="243292810"
+            />
+          </Field>
+          <button
+            type="button"
+            className="admin-btn"
+            onClick={() => void handleSaveGroupId()}
+            disabled={tokenBusy || !groupIdDraft.trim()}
+          >
+            Сохранить ID
+          </button>
+        </div>
+        <p className="admin-hint">
+          Число из адреса сообщества: vk.com/club243292810 → 243292810.
+          Сохраняется на сервере и важнее переменной VK_RATING_GROUP_ID.
+        </p>
       </section>
 
       <section className="admin-panel">

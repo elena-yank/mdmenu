@@ -25,6 +25,8 @@ const API_URL = `${import.meta.env.BASE_URL}api/content`;
 const RATING_URL = `${import.meta.env.BASE_URL}api/rating`;
 /** Эндпоинт токена доступа к статистике (только для админки). */
 const RATING_TOKEN_URL = `${import.meta.env.BASE_URL}api/rating/token`;
+/** Эндпоинт id сообщества для рейтинга (только для админки). */
+const RATING_CONFIG_URL = `${import.meta.env.BASE_URL}api/rating/config`;
 
 /** Где сервер хранит опубликованное содержимое. */
 export type StorageKind = 'postgres' | 'file';
@@ -427,11 +429,94 @@ const requestRatingToken = async (
   return { ok: true };
 };
 
-/** Сохраняет пользовательский токен, полученный через VK Bridge. */
+export interface RatingConfig {
+  groupId: number | null;
+  source: RatingTokenSource;
+}
+
+/** Узнаёт id сообщества, для которого считается рейтинг. */
+export const getRatingConfig = async (
+  password: string,
+): Promise<RatingConfig | null> => {
+  try {
+    const response = await fetch(RATING_CONFIG_URL, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/json',
+        'X-Admin-Password': password,
+      },
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const data = (await response.json()) as {
+      groupId?: unknown;
+      source?: unknown;
+    };
+    const groupId = Number(data?.groupId);
+    return {
+      groupId: Number.isInteger(groupId) && groupId > 0 ? groupId : null,
+      source:
+        data?.source === 'env' || data?.source === 'file' ? data.source : null,
+    };
+  } catch {
+    return null;
+  }
+};
+
+/** Сохраняет id сообщества для рейтинга. */
+export const saveRatingGroupId = async (
+  groupId: number,
+  password: string,
+): Promise<RatingActionResult> => {
+  let response: Response;
+  try {
+    response = await fetch(RATING_CONFIG_URL, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Password': password,
+      },
+      body: JSON.stringify({ groupId }),
+    });
+  } catch {
+    return {
+      ok: false,
+      offline: true,
+      error: 'Сервер недоступен — проверьте, что контейнер запущен.',
+    };
+  }
+
+  const data = (await response
+    .json()
+    .catch(() => null)) as { error?: string } | null;
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      error:
+        data?.error ?? `Не удалось сохранить id сообщества (код ${response.status}).`,
+    };
+  }
+
+  return { ok: true };
+};
+
+/**
+ * Сохраняет пользовательский токен, полученный через VK Bridge.
+ * Если известен id сообщества, сохраняет и его.
+ */
 export const saveRatingToken = (
   token: string,
   password: string,
-): Promise<RatingActionResult> => requestRatingToken('PUT', { token }, password);
+  groupId?: number,
+): Promise<RatingActionResult> =>
+  requestRatingToken(
+    'PUT',
+    { token, ...(groupId ? { groupId } : {}) },
+    password,
+  );
 
 /** Удаляет сохранённый токен (возврат к VK_RATING_TOKEN, если он задан). */
 export const clearRatingToken = (
