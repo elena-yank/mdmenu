@@ -23,6 +23,8 @@ import type {
 const API_URL = `${import.meta.env.BASE_URL}api/content`;
 /** Эндпоинт настроек и обновления рейтинга. */
 const RATING_URL = `${import.meta.env.BASE_URL}api/rating`;
+/** Эндпоинт токена доступа к статистике (только для админки). */
+const RATING_TOKEN_URL = `${import.meta.env.BASE_URL}api/rating/token`;
 
 /** Где сервер хранит опубликованное содержимое. */
 export type StorageKind = 'postgres' | 'file';
@@ -298,6 +300,11 @@ const requestRating = async (
     .catch(() => null)) as SnapshotPayload | null;
 
   if (!response.ok) {
+    // Сервер объясняет причину (нет ключа сообщества, ошибка VK API,
+    // неверные даты) — показываем именно её, а не общий текст про хранилище.
+    if (typeof data?.error === 'string' && data.error) {
+      return { ok: false, error: data.error };
+    }
     if (STORAGE_UNAVAILABLE_STATUSES.has(response.status)) {
       return {
         ok: false,
@@ -307,7 +314,7 @@ const requestRating = async (
     }
     return {
       ok: false,
-      error: data?.error ?? `Не удалось обновить рейтинг (код ${response.status}).`,
+      error: `Не удалось обновить рейтинг (код ${response.status}).`,
     };
   }
 
@@ -343,6 +350,94 @@ export const refreshRating = (
     },
     password,
   );
+
+/** Откуда сервер берёт токен для чтения статистики. */
+export type RatingTokenSource = 'env' | 'file' | null;
+
+export interface RatingTokenStatus {
+  configured: boolean;
+  source: RatingTokenSource;
+}
+
+/** Узнаёт, задан ли на сервере токен для чтения статистики. */
+export const getRatingTokenStatus = async (
+  password: string,
+): Promise<RatingTokenStatus | null> => {
+  try {
+    const response = await fetch(RATING_TOKEN_URL, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/json',
+        'X-Admin-Password': password,
+      },
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const data = (await response.json()) as {
+      configured?: unknown;
+      source?: unknown;
+    };
+    return {
+      configured: Boolean(data?.configured),
+      source:
+        data?.source === 'env' || data?.source === 'file' ? data.source : null,
+    };
+  } catch {
+    return null;
+  }
+};
+
+const requestRatingToken = async (
+  method: 'PUT' | 'DELETE',
+  body: unknown,
+  password: string,
+): Promise<RatingActionResult> => {
+  let response: Response;
+
+  try {
+    response = await fetch(RATING_TOKEN_URL, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Password': password,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  } catch {
+    return {
+      ok: false,
+      offline: true,
+      error: 'Сервер недоступен — проверьте, что контейнер запущен.',
+    };
+  }
+
+  const data = (await response
+    .json()
+    .catch(() => null)) as { error?: string } | null;
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      error: data?.error ?? `Не удалось сохранить токен (код ${response.status}).`,
+    };
+  }
+
+  return { ok: true };
+};
+
+/** Сохраняет пользовательский токен, полученный через VK Bridge. */
+export const saveRatingToken = (
+  token: string,
+  password: string,
+): Promise<RatingActionResult> => requestRatingToken('PUT', { token }, password);
+
+/** Удаляет сохранённый токен (возврат к VK_RATING_TOKEN, если он задан). */
+export const clearRatingToken = (
+  password: string,
+): Promise<RatingActionResult> =>
+  requestRatingToken('DELETE', undefined, password);
 
 /**
  * Поддерживает содержимое в актуальном состоянии без перезагрузки страницы:

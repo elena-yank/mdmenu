@@ -52,18 +52,25 @@ const BASE_PATH = (process.env.BASE_PATH ?? '/worldmenu').replace(/\/+$/, '');
 const STATIC_DIR = resolve(process.env.STATIC_DIR || join(ROOT, 'dist'));
 const DATA_DIR = resolve(process.env.DATA_DIR || join(ROOT, 'data'));
 const DATA_FILE = join(DATA_DIR, 'content.json');
+/**
+ * Токен для чтения статистики сообщества (получен в админке через
+ * VKWebAppGetAuthToken). Лежит отдельно от content.json и никогда не
+ * отдаётся публичным API — иначе токен утёк бы всем клиентам.
+ */
+const RATING_TOKEN_FILE = join(DATA_DIR, 'rating-token.json');
 const BACKUP_DIR = join(DATA_DIR, 'backups');
 const BACKUP_LIMIT = Number(process.env.BACKUP_LIMIT || 20);
 const MAX_BODY_BYTES = Number(process.env.MAX_BODY_BYTES || 50 * 1024 * 1024);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 
 // --- Рейтинг сообщества ---
-// Ключ сообщества нужен, чтобы сервер мог читать статистику стены
-// (посты, лайки, комментарии, опросы) и считать баллы участников.
-const VK_GROUP_TOKEN = process.env.VK_GROUP_TOKEN || '';
+// Отдельный ключ сообщества только для чтения статистики стены
+// (посты, лайки, комментарии, опросы). Он не связан с ключом виджета,
+// который используется скриптом `npm run widget:icons`.
+const VK_RATING_TOKEN = process.env.VK_RATING_TOKEN || '';
 /** id сообщества без минуса: `123456` (можно передать `-123456` или `club123456`). */
-const VK_GROUP_ID =
-  Number(String(process.env.VK_GROUP_ID || '').replace(/\D+/g, '')) || 0;
+const VK_RATING_GROUP_ID =
+  Number(String(process.env.VK_RATING_GROUP_ID || '').replace(/\D+/g, '')) || 0;
 const VK_API_VERSION = '5.199';
 /** Максимум постов, которые просматриваются за один пересчёт. */
 const MAX_RATING_POSTS = Number(process.env.MAX_RATING_POSTS || 100);
@@ -756,6 +763,79 @@ const getRatingPeriodRange = (period, custom) => {
   };
 };
 
+/**
+ * Токен для чтения статистики.
+ *
+ * Приоритет: токен, сохранённый из админки (файл в томе данных), затем
+ * переменная окружения VK_RATING_TOKEN. Файл важнее: администратор может
+ * заменить неудачный ключ из окружения, не перезапуская контейнер.
+ */
+let ratingTokenValue = '';
+/** Откуда взят токен: 'file' (из админки) или 'env' (переменная окружения). */
+let ratingTokenSource = null;
+let ratingTokenLoaded = false;
+
+const ensureRatingToken = async () => {
+  if (ratingTokenLoaded) {
+    return ratingTokenValue;
+  }
+  ratingTokenLoaded = true;
+
+  try {
+    const raw = await readFile(RATING_TOKEN_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.token === 'string' && parsed.token) {
+      ratingTokenValue = parsed.token;
+      ratingTokenSource = 'file';
+      return ratingTokenValue;
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') {
+      console.warn(
+        '[server] не удалось прочитать токен рейтинга:',
+        error.message,
+      );
+    }
+  }
+
+  if (VK_RATING_TOKEN) {
+    ratingTokenValue = VK_RATING_TOKEN;
+    ratingTokenSource = 'env';
+  }
+
+  return ratingTokenValue;
+};
+
+/** Сохраняет токен из админки отдельным файлом (не попадает в API). */
+const saveRatingToken = async (token) => {
+  await mkdir(DATA_DIR, { recursive: true });
+  const tmpFile = `${RATING_TOKEN_FILE}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(
+    tmpFile,
+    JSON.stringify({ token, updatedAt: new Date().toISOString() }, null, 2),
+    { encoding: 'utf8', mode: 0o600 },
+  );
+  await rename(tmpFile, RATING_TOKEN_FILE);
+  ratingTokenValue = token;
+  ratingTokenSource = 'file';
+  ratingTokenLoaded = true;
+};
+
+/** Удаляет токен из админки; если задан env-токен, возвращается к нему. */
+const clearRatingToken = async () => {
+  try {
+    await unlink(RATING_TOKEN_FILE);
+  } catch (error) {
+    if (error?.code !== 'ENOENT') {
+      throw error;
+    }
+  }
+  ratingTokenValue = VK_RATING_TOKEN || '';
+  ratingTokenSource = VK_RATING_TOKEN ? 'env' : null;
+  ratingTokenLoaded = true;
+  return ratingTokenValue;
+};
+
 /** Ключ сообщества: VK разрешает ~20 запросов/с, держим небольшой зазор. */
 let lastVkCallAt = 0;
 const vkThrottle = async () => {
@@ -766,13 +846,23 @@ const vkThrottle = async () => {
   lastVkCallAt = Date.now();
 };
 
-/** Вызов метода VK API ключом сообщества с повтором при лимите запросов. */
+/** Вызов метода VK API с повтором при лимите запросов. */
 const callVk = async (method, params, attempt = 0) => {
   await vkThrottle();
 
+  const token = await ensureRatingToken();
+  if (!token) {
+    const error = new Error(
+      'Не задан токен для чтения статистики. Получите доступ в админке ' +
+        'или задайте VK_RATING_TOKEN.',
+    );
+    error.status = 400;
+    throw error;
+  }
+
   const body = new URLSearchParams({
     ...params,
-    access_token: VK_GROUP_TOKEN,
+    access_token: token,
     v: VK_API_VERSION,
   });
 
@@ -809,7 +899,7 @@ const fetchVkPosts = async (since) => {
 
   while (offset < total && posts.length < MAX_RATING_POSTS) {
     const response = await callVk('wall.get', {
-      owner_id: -VK_GROUP_ID,
+      owner_id: -VK_RATING_GROUP_ID,
       count,
       offset,
       filter: 'all',
@@ -854,7 +944,7 @@ const fetchPostLikes = async (postId) => {
   while (offset < total) {
     const response = await callVk('likes.getList', {
       type: 'post',
-      owner_id: -VK_GROUP_ID,
+      owner_id: -VK_RATING_GROUP_ID,
       item_id: postId,
       count,
       offset,
@@ -883,7 +973,7 @@ const fetchPostComments = async (postId, since) => {
 
   while (offset < total) {
     const response = await callVk('wall.getComments', {
-      owner_id: -VK_GROUP_ID,
+      owner_id: -VK_RATING_GROUP_ID,
       post_id: postId,
       count,
       offset,
@@ -918,7 +1008,7 @@ const fetchPollVoters = async (poll) => {
 
   while (offset < total) {
     const response = await callVk('polls.getVoters', {
-      owner_id: Number(poll.owner_id) || -VK_GROUP_ID,
+      owner_id: Number(poll.owner_id) || -VK_RATING_GROUP_ID,
       poll_id: poll.id,
       count,
       offset,
@@ -978,16 +1068,23 @@ const fetchVkUsers = async (ids) => {
 
 /** Считает рейтинг участников сообщества за указанный период. */
 const computeRating = async (period, weights, custom) => {
-  if (!VK_GROUP_TOKEN) {
-    throw new Error(
-      'Не задан VK_GROUP_TOKEN: сервер не может читать статистику сообщества. ' +
-        'Добавьте ключ сообщества в переменные окружения.',
+  const token = await ensureRatingToken();
+  if (!token) {
+    const error = new Error(
+      'Нет доступа к статистике сообщества. Откройте «Настройки рейтинга» ' +
+        'в админке внутри ВКонтакте и нажмите «Получить доступ через ВКонтакте», ' +
+        'либо задайте сервисный ключ в VK_RATING_TOKEN.',
     );
+    error.status = 400;
+    throw error;
   }
-  if (!VK_GROUP_ID) {
-    throw new Error(
-      'Не задан VK_GROUP_ID: неизвестно, для какого сообщества считать рейтинг.',
+  if (!VK_RATING_GROUP_ID) {
+    const error = new Error(
+      'Не задан VK_RATING_GROUP_ID: неизвестно, для какого сообщества считать рейтинг. ' +
+        'Укажите id сообщества в переменных окружения контейнера.',
     );
+    error.status = 400;
+    throw error;
   }
 
   const { since, until } = getRatingPeriodRange(period, custom);
@@ -998,7 +1095,28 @@ const computeRating = async (period, weights, custom) => {
     }
   };
 
-  const posts = await fetchVkPosts(since);
+  let posts;
+  try {
+    posts = await fetchVkPosts(since);
+  } catch (error) {
+    const hint =
+      error?.code === 5
+        ? ' Токен недействителен или истёк — получите доступ заново в админке.'
+        : error?.code === 27
+          ? ' Ключ сообщества не может читать стену (VK запрещает wall.get ' +
+            'для group auth). Получите доступ через ВКонтакте в «Настройках ' +
+            'рейтинга» или задайте сервисный/пользовательский токен.'
+          : error?.code === 15
+            ? ' Нет доступа: проверьте права токена (wall, likes, polls).'
+            : '';
+    const reason = String(error.message ?? '').replace(/[.\s]+$/, '');
+    const wrapped = new Error(
+      `Не удалось прочитать посты сообщества: ${reason}.${hint}`,
+    );
+    wrapped.status = 502;
+    throw wrapped;
+  }
+
   const likesByUser = new Map();
   const commentsByUser = new Map();
   const pollsByUser = new Map();
@@ -1209,10 +1327,77 @@ const handleRatingApi = async (req, res) => {
     sendJson(res, 200, { ...saved, ...getStorageInfo() });
   } catch (error) {
     console.error('[server] рейтинг:', error);
-    sendJson(res, error?.status === 400 ? 400 : 500, {
+    const status =
+      error?.status === 400 ? 400 : error?.status === 502 ? 502 : 500;
+    sendJson(res, status, {
       error: error.message || 'Не удалось рассчитать рейтинг.',
     });
   }
+};
+
+/** API токена для чтения статистики: доступен только администратору. */
+const handleRatingTokenApi = async (req, res) => {
+  if (!verifyPassword(getAuthPassword(req))) {
+    sendJson(res, 401, { error: 'Неверный пароль администратора.' });
+    return;
+  }
+
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    const token = await ensureRatingToken();
+    sendJson(res, 200, {
+      configured: Boolean(token),
+      source: ratingTokenSource,
+    });
+    return;
+  }
+
+  if (req.method === 'PUT') {
+    let parsed;
+    try {
+      const raw = await readRequestBody(req, MAX_BODY_BYTES);
+      parsed = raw ? JSON.parse(raw) : {};
+    } catch (error) {
+      if (error?.code === 'TOO_LARGE') {
+        sendJson(res, 413, { error: 'Слишком большой запрос.' });
+        return;
+      }
+      sendJson(res, 400, { error: 'Тело запроса — не JSON.' });
+      return;
+    }
+
+    const token =
+      parsed && typeof parsed.token === 'string' ? parsed.token.trim() : '';
+    if (!token || token.length < 20) {
+      sendJson(res, 400, { error: 'Токен пустой или слишком короткий.' });
+      return;
+    }
+
+    try {
+      await saveRatingToken(token);
+      sendJson(res, 200, { configured: true, source: 'file' });
+    } catch (error) {
+      console.error('[server] не удалось сохранить токен рейтинга:', error);
+      sendJson(res, 500, { error: 'Не удалось сохранить токен на сервере.' });
+    }
+    return;
+  }
+
+  if (req.method === 'DELETE') {
+    try {
+      const token = await clearRatingToken();
+      sendJson(res, 200, {
+        configured: Boolean(token),
+        source: ratingTokenSource,
+      });
+    } catch (error) {
+      console.error('[server] не удалось удалить токен рейтинга:', error);
+      sendJson(res, 500, { error: 'Не удалось удалить токен на сервере.' });
+    }
+    return;
+  }
+
+  res.setHeader('Allow', 'GET, HEAD, PUT, DELETE, OPTIONS');
+  sendJson(res, 405, { error: 'Метод не поддерживается.' });
 };
 
 const handleApi = async (req, res) => {
@@ -1394,6 +1579,11 @@ const server = createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === `${BASE_PATH}/api/rating/token`) {
+      await handleRatingTokenApi(req, res);
+      return;
+    }
+
     if (pathname === `${BASE_PATH}/api/rating`) {
       await handleRatingApi(req, res);
       return;
@@ -1436,6 +1626,11 @@ process.on('SIGINT', () => void shutdown());
 const start = async () => {
   await prepareStorage();
   warnAboutStorage();
+  console.log(
+    `[server] рейтинг: ${
+      VK_RATING_TOKEN ? 'ключ сообщества задан' : 'VK_RATING_TOKEN НЕ задан'
+    }, VK_RATING_GROUP_ID=${VK_RATING_GROUP_ID || 'не задан'}`,
+  );
   startDbWatchdog();
   server.listen(PORT, () => {
     const info = getStorageInfo();

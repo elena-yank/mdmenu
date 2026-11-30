@@ -29,9 +29,10 @@ services:
       #   DATABASE_URL=postgresql://postgres:password@db:5432/vidget
       DATABASE_URL: ${DATABASE_URL:-}
       DB_CONNECT_ATTEMPTS: ${DB_CONNECT_ATTEMPTS:-10}
-      # Рейтинг сообщества: ключ сообщества и его id (см. .env.example).
-      VK_GROUP_TOKEN: ${VK_GROUP_TOKEN:-}
-      VK_GROUP_ID: ${VK_GROUP_ID:-}
+      # Рейтинг сообщества: отдельный ключ сообщества и его id
+      # (см. .env.example). Не путать с ключом виджета VK_GROUP_TOKEN.
+      VK_RATING_TOKEN: ${VK_RATING_TOKEN:-}
+      VK_RATING_GROUP_ID: ${VK_RATING_GROUP_ID:-}
       MAX_RATING_POSTS: ${MAX_RATING_POSTS:-100}
       # Необязательно: пароль в открытом виде вместо PBKDF2-хеша
       # из admin-password.json. Обычно не нужен.

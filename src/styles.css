@@ -1953,6 +1953,50 @@ a.modal-contact__value:hover {
   font-size: 12px;
 }
 
+.admin-rating-token {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-rating-token__state {
+  color: #9aa7ba;
+  font-size: 13px;
+}
+
+.admin-rating-token__state--ok {
+  color: #7ee2a8;
+}
+
+.admin-rating-token__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-rating-manual {
+  margin-top: 14px;
+}
+
+.admin-rating-manual summary {
+  color: #c6d0dd;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.admin-rating-manual__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.admin-rating-manual__row .admin-input {
+  flex: 1 1 260px;
+}
+
 .admin-rating-period {
   display: flex;
   flex-direction: column;

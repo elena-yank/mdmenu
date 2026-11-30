@@ -5,7 +5,15 @@ import {
   useRating,
 } from '../data/ratingStore';
 import type { RatingPeriod, RatingWeights } from '../data/ratingStore';
-import { refreshRating, saveRatingSettings } from '../data/remoteContent';
+import {
+  clearRatingToken,
+  getRatingTokenStatus,
+  refreshRating,
+  saveRatingSettings,
+  saveRatingToken,
+} from '../data/remoteContent';
+import type { RatingTokenStatus } from '../data/remoteContent';
+import { getUserAccessToken } from '../vkBridge';
 import { Field, TextInput } from './AdminFields';
 
 type Status = { kind: 'ok' | 'error'; text: string };
@@ -77,6 +85,10 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
   const [customStart, setCustomStart] = useState<string>(defaultStartDate);
   const [customEnd, setCustomEnd] = useState<string>(defaultEndDate);
   const [status, setStatus] = useState<Status | null>(null);
+  const [tokenStatus, setTokenStatus] = useState<RatingTokenStatus | null>(null);
+  const [tokenBusy, setTokenBusy] = useState(false);
+  const [tokenMessage, setTokenMessage] = useState<Status | null>(null);
+  const [manualToken, setManualToken] = useState('');
 
   // Сервер прислал новые настройки (например, с другого устройства),
   // а локальных правок нет — подхватываем их.
@@ -85,6 +97,19 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
       setDraft(toDraft(published.weights));
     }
   }, [published.weights, dirty]);
+
+  // Узнаём, есть ли у сервера токен для чтения статистики.
+  useEffect(() => {
+    let cancelled = false;
+    void getRatingTokenStatus(adminPassword).then((next) => {
+      if (!cancelled) {
+        setTokenStatus(next);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [adminPassword]);
 
   const updateWeight = (key: keyof RatingWeights, value: string) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -105,6 +130,81 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
       return;
     }
     setStatus({ kind: 'error', text: result.error });
+  };
+
+  /** Запрашивает пользовательский токен у VK Bridge и сохраняет на сервере. */
+  const handleGetToken = async () => {
+    if (tokenBusy) {
+      return;
+    }
+    setTokenBusy(true);
+    setTokenMessage(null);
+
+    const access = await getUserAccessToken('wall,polls');
+    if (!access.ok) {
+      setTokenBusy(false);
+      setTokenMessage({ kind: 'error', text: access.message });
+      return;
+    }
+
+    const saved = await saveRatingToken(access.token, adminPassword);
+    setTokenBusy(false);
+
+    if (!saved.ok) {
+      setTokenMessage({ kind: 'error', text: saved.error });
+      return;
+    }
+
+    setTokenStatus({ configured: true, source: 'file' });
+    setTokenMessage({
+      kind: 'ok',
+      text: 'Доступ к статистике получен. Теперь можно обновить рейтинг.',
+    });
+  };
+
+  /** Сохраняет токен, вставленный вручную (сервисный или пользовательский). */
+  const handleSaveManualToken = async () => {
+    const token = manualToken.trim();
+    if (tokenBusy || !token) {
+      return;
+    }
+    setTokenBusy(true);
+    setTokenMessage(null);
+
+    const saved = await saveRatingToken(token, adminPassword);
+    setTokenBusy(false);
+
+    if (!saved.ok) {
+      setTokenMessage({ kind: 'error', text: saved.error });
+      return;
+    }
+
+    setManualToken('');
+    setTokenStatus({ configured: true, source: 'file' });
+    setTokenMessage({ kind: 'ok', text: 'Токен сохранён на сервере.' });
+  };
+
+  const handleClearToken = async () => {
+    if (tokenBusy) {
+      return;
+    }
+    setTokenBusy(true);
+    setTokenMessage(null);
+
+    const result = await clearRatingToken(adminPassword);
+    if (!result.ok) {
+      setTokenBusy(false);
+      setTokenMessage({ kind: 'error', text: result.error });
+      return;
+    }
+
+    const next = await getRatingTokenStatus(adminPassword);
+    setTokenBusy(false);
+    setTokenStatus(next);
+    setTokenMessage({
+      kind: 'ok',
+      text: 'Сохранённый токен удалён. Если задан VK_RATING_TOKEN, сервер снова использует его.',
+    });
   };
 
   const handleRefresh = async () => {
@@ -158,8 +258,101 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
 
   const snapshot = published.snapshot;
 
+  const tokenLabel =
+    tokenStatus === null
+      ? 'Статус доступа не удалось получить (сервер недоступен).'
+      : tokenStatus.configured
+        ? tokenStatus.source === 'env'
+          ? 'Токен задан переменной окружения VK_RATING_TOKEN.'
+          : 'Пользовательский токен получен через ВКонтакте.'
+        : 'Доступ к статистике не настроен.';
+
   return (
     <>
+      <section className="admin-panel">
+        <h2 className="admin-panel__title">Доступ к статистике ВКонтакте</h2>
+        <p className="admin-hint">
+          Ключ сообщества не может читать стену: VK возвращает ошибку 27.
+          Для рейтинга нужен пользовательский токен с правами «стена» и
+          «опросы». Кнопка ниже запрашивает его у ВКонтакте — она работает,
+          если админка открыта внутри ВК. Можно также вставить готовый
+          сервисный или пользовательский токен вручную.
+        </p>
+
+        <div className="admin-rating-token">
+          <span
+            className={
+              tokenStatus?.configured
+                ? 'admin-rating-token__state admin-rating-token__state--ok'
+                : 'admin-rating-token__state'
+            }
+          >
+            {tokenLabel}
+          </span>
+          <div className="admin-rating-token__actions">
+            <button
+              type="button"
+              className="admin-btn admin-btn--primary"
+              onClick={() => void handleGetToken()}
+              disabled={tokenBusy}
+            >
+              {tokenBusy
+                ? 'Запрашиваем…'
+                : tokenStatus?.configured
+                  ? 'Обновить доступ через ВКонтакте'
+                  : 'Получить доступ через ВКонтакте'}
+            </button>
+            {tokenStatus?.source === 'file' ? (
+              <button
+                type="button"
+                className="admin-btn admin-btn--ghost"
+                onClick={() => void handleClearToken()}
+                disabled={tokenBusy}
+              >
+                Удалить токен
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {tokenMessage ? (
+          <div className={`admin__status admin__status--${tokenMessage.kind}`}>
+            <span>{tokenMessage.text}</span>
+            <button
+              type="button"
+              className="admin__status-close"
+              onClick={() => setTokenMessage(null)}
+              aria-label="Закрыть уведомление"
+            >
+              ✕
+            </button>
+          </div>
+        ) : null}
+
+        <details className="admin-rating-manual">
+          <summary>Вставить токен вручную</summary>
+          <p className="admin-hint">
+            Подойдёт сервисный ключ доступа приложения или пользовательский
+            токен с правами wall, likes, polls.
+          </p>
+          <div className="admin-rating-manual__row">
+            <TextInput
+              value={manualToken}
+              onChange={setManualToken}
+              placeholder="vk1.a..."
+            />
+            <button
+              type="button"
+              className="admin-btn"
+              onClick={() => void handleSaveManualToken()}
+              disabled={tokenBusy || !manualToken.trim()}
+            >
+              Сохранить токен
+            </button>
+          </div>
+        </details>
+      </section>
+
       <section className="admin-panel">
         <h2 className="admin-panel__title">Обновление рейтинга</h2>
         <p className="admin-hint">

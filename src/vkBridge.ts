@@ -314,6 +314,72 @@ export const getLaunchParams = async (): Promise<LaunchParams> => {
   }
 };
 
+export type UserTokenResult =
+  | { ok: true; token: string }
+  | { ok: false; reason: 'not-in-vk' | 'denied' | 'error'; message: string };
+
+/**
+ * Запрашивает у текущего пользователя доступ к статистике сообщества и
+ * возвращает пользовательский токен.
+ *
+ * Нужен для рейтинга: ключ сообщества (community token) VK не пускает к
+ * `wall.get`, `likes.getList`, `wall.getComments` и `polls.getVoters`
+ * (ошибка 27). Пользовательский токен эти методы читать может.
+ *
+ * Работает только внутри ВКонтакте: вне VK bridge недоступен.
+ */
+export const getUserAccessToken = async (
+  scope = 'wall,polls',
+): Promise<UserTokenResult> => {
+  const launch = await getLaunchParams();
+
+  if (!launch.appId) {
+    return {
+      ok: false,
+      reason: 'not-in-vk',
+      message:
+        'Получить доступ можно только внутри ВКонтакте. Откройте админку ' +
+        'в приложении ВК и повторите.',
+    };
+  }
+
+  try {
+    const data = await withTimeout(
+      bridge.send('VKWebAppGetAuthToken', {
+        app_id: launch.appId,
+        scope,
+      }),
+      DIALOG_TIMEOUT_MS,
+    );
+
+    const token = (data as { access_token?: unknown }).access_token;
+    if (typeof token !== 'string' || !token) {
+      return {
+        ok: false,
+        reason: 'error',
+        message: 'ВКонтакте не вернул токен доступа.',
+      };
+    }
+
+    return { ok: true, token };
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      return {
+        ok: false,
+        reason: 'error',
+        message: 'ВКонтакте не ответил на запрос доступа. Попробуйте ещё раз.',
+      };
+    }
+
+    const reason = getErrorReason(error);
+    return {
+      ok: false,
+      reason: /denied/i.test(reason) ? 'denied' : 'error',
+      message: reason || 'Не удалось получить доступ к статистике.',
+    };
+  }
+};
+
 /** Достаёт текст ошибки из объекта ошибки VK Bridge. */
 const getErrorReason = (error: unknown): string => {
   if (typeof error !== 'object' || error === null) {
