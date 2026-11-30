@@ -1,6 +1,7 @@
 import { useRating } from '../data/ratingStore';
 import type { RatingParticipant } from '../data/ratingStore';
 import { useCurrentUser } from '../data/userStore';
+import { openVkLink } from '../vkBridge';
 
 /** Строка, которую рисует таблица (место может быть неизвестно). */
 interface RatingRow {
@@ -37,6 +38,30 @@ const formatRatingTitle = (iso: string): string => {
   return `Рейтинг на ${time} ${day}!`;
 };
 
+const profileUrl = (userId: number): string => `https://vk.com/id${userId}`;
+
+/** Имя участника — ссылка на его страницу ВКонтакте. */
+const ProfileLink = ({ userId, name }: { userId: number; name: string }) => {
+  const url = profileUrl(userId);
+
+  return (
+    <a
+      className="rating__link"
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Открыть страницу ВКонтакте"
+      onClick={(event) => {
+        // Внутри VK ссылку открывает встроенный браузер — так же, как в меню.
+        event.preventDefault();
+        openVkLink(url);
+      }}
+    >
+      {name}
+    </a>
+  );
+};
+
 const toRow = (participant: RatingParticipant): RatingRow => ({
   userId: participant.userId,
   name: participant.name,
@@ -54,7 +79,9 @@ const RatingRowView = ({
   highlight?: boolean;
 }) => (
   <tr className={highlight ? 'rating__row rating__row--me' : 'rating__row'}>
-    <td className="rating__name">{row.name}</td>
+    <td className="rating__name">
+      <ProfileLink userId={row.userId} name={row.name} />
+    </td>
     <td className="rating__place">{row.place ?? '—'}</td>
     <td className="rating__count">{row.likes}</td>
     <td className="rating__count">{row.comments}</td>
@@ -74,7 +101,12 @@ export const RatingTable = () => {
   const user = useCurrentUser();
 
   if (!snapshot) {
-    return null;
+    return (
+      <section className="rating" aria-label="Рейтинг участников">
+        <h3 className="rating__title">Рейтинг</h3>
+        <p className="rating__empty">Рейтинг пока не рассчитан.</p>
+      </section>
+    );
   }
 
   const top = snapshot.participants.slice(0, 3).map(toRow);

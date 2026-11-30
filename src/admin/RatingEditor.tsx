@@ -27,6 +27,8 @@ const fromDraft = (draft: WeightsDraft): RatingWeights =>
     post: draft.post,
   });
 
+const profileUrl = (userId: number): string => `https://vk.com/id${userId}`;
+
 const formatDateTime = (iso: string): string => {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
@@ -348,7 +350,17 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
               <tbody>
                 {snapshot.participants.slice(0, 10).map((participant) => (
                   <tr key={participant.userId}>
-                    <td>{participant.name}</td>
+                    <td>
+                      <a
+                        className="admin-rating-table__link"
+                        href={profileUrl(participant.userId)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Открыть страницу ВКонтакте"
+                      >
+                        {participant.name}
+                      </a>
+                    </td>
                     <td>{participant.place}</td>
                     <td>{participant.likes}</td>
                     <td>{participant.comments}</td>

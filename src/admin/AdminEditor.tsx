@@ -30,6 +30,7 @@ import {
 import type { StorageInfo } from '../data/remoteContent';
 import { blocksToHtml } from '../data/html';
 import { ModalBlocks } from '../components/ModalBlocks';
+import { RatingTable } from '../components/RatingTable';
 import { AdminGate } from './AdminGate';
 import { BlockEditor } from './BlockEditor';
 import { RichTextEditor } from './RichTextEditor';
@@ -561,6 +562,7 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
             </div>
             <div className="admin__preview-body">
               <ModalBlocks blocks={active.blocks} />
+              {activeModalId === 'info' ? <RatingTable /> : null}
               <div className="admin__preview-footer">
                 <span className="admin__preview-close">
                   {active.closeLabel ?? 'Закрыть'}

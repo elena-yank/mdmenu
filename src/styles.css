@@ -1930,6 +1930,15 @@ a.modal-contact__value:hover {
   font-weight: 700;
 }
 
+.rating__link {
+  color: var(--vkui--color_text_link);
+  text-decoration: none;
+}
+
+.rating__link:hover {
+  text-decoration: underline;
+}
+
 /* ---------- Настройки рейтинга в админке ---------- */
 
 .admin-rating-refresh {
@@ -2060,4 +2069,13 @@ a.modal-contact__value:hover {
 
 .admin-rating-table tbody tr:last-child td {
   border-bottom: none;
+}
+
+.admin-rating-table__link {
+  color: #8ab4f8;
+  text-decoration: none;
+}
+
+.admin-rating-table__link:hover {
+  text-decoration: underline;
 }
