@@ -33,18 +33,20 @@ import { ModalBlocks } from '../components/ModalBlocks';
 import { AdminGate } from './AdminGate';
 import { BlockEditor } from './BlockEditor';
 import { RichTextEditor } from './RichTextEditor';
+import { RatingEditor } from './RatingEditor';
 import { Field, TextInput } from './AdminFields';
 
-type EditorTab = EditableModalId | 'links';
+type EditorTab = EditableModalId | 'links' | 'rating';
 type Status = { kind: 'ok' | 'error'; text: string };
 
-const TABS: EditorTab[] = [...EDITABLE_MODAL_IDS, 'links'];
+const TABS: EditorTab[] = [...EDITABLE_MODAL_IDS, 'links', 'rating'];
 
 const TAB_LABELS: Record<EditorTab, string> = {
   info: MODAL_LABELS.info,
   administration: MODAL_LABELS.administration,
   pridira: MODAL_LABELS.pridira,
   links: 'Ссылки плиток',
+  rating: 'Настройки рейтинга',
 };
 
 const clone = <T,>(value: T): T =>
@@ -87,15 +89,22 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
   }, [adminPassword]);
 
   // Узнаём у сервера, переживут ли правки пересоздание контейнера.
+  // Опрашиваем периодически: сервер умеет переподключаться к PostgreSQL
+  // самостоятельно, и предупреждение должно исчезнуть без перезагрузки.
   useEffect(() => {
     let cancelled = false;
-    void detectStorage().then((info) => {
-      if (!cancelled && info) {
-        setStorage(info);
-      }
-    });
+    const refresh = () => {
+      void detectStorage().then((info) => {
+        if (!cancelled && info) {
+          setStorage(info);
+        }
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
     };
   }, []);
 
@@ -113,7 +122,8 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [dirty]);
 
-  const activeModalId = activeTab === 'links' ? null : activeTab;
+  const activeModalId =
+    activeTab === 'links' || activeTab === 'rating' ? null : activeTab;
   const active: ModalContent | null = activeModalId
     ? draft[activeModalId]
     : null;
@@ -272,7 +282,10 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
     if (storage.storage === 'file' && storage.databaseConfigured) {
       return (
         'DATABASE_URL задан, но PostgreSQL недоступен — данные пишутся в файл. ' +
-        'Проверьте, что база запущена и строка подключения верна.'
+        'Проверьте, что база запущена и строка подключения верна.' +
+        (storage.databaseError
+          ? ` Ошибка подключения: ${storage.databaseError}`
+          : '')
       );
     }
     if (storage.storage === 'file' && !storage.persistent) {
@@ -331,48 +344,50 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
           ))}
         </nav>
 
-        <div className="admin__actions">
-          <button
-            type="button"
-            className="admin-btn admin-btn--primary"
-            onClick={() => void handleSave()}
-            disabled={!dirty || saving}
-          >
-            {saving ? 'Публикуем…' : dirty ? 'Сохранить *' : 'Сохранить'}
-          </button>
-          <button
-            type="button"
-            className="admin-btn"
-            onClick={() => void handleReset()}
-          >
-            Сбросить
-          </button>
-          <button type="button" className="admin-btn" onClick={handleExport}>
-            Экспорт JSON
-          </button>
-          <label className="admin-btn">
-            Импорт JSON
-            <input
-              type="file"
-              accept="application/json,.json"
-              hidden
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                if (file) {
-                  void handleImport(file);
-                }
-              }}
-            />
-          </label>
-          <button
-            type="button"
-            className="admin-btn"
-            onClick={() => setShowPreview((value) => !value)}
-          >
-            {showPreview ? 'Скрыть предпросмотр' : 'Показать предпросмотр'}
-          </button>
-        </div>
+        {activeTab === 'rating' ? null : (
+          <div className="admin__actions">
+            <button
+              type="button"
+              className="admin-btn admin-btn--primary"
+              onClick={() => void handleSave()}
+              disabled={!dirty || saving}
+            >
+              {saving ? 'Публикуем…' : dirty ? 'Сохранить *' : 'Сохранить'}
+            </button>
+            <button
+              type="button"
+              className="admin-btn"
+              onClick={() => void handleReset()}
+            >
+              Сбросить
+            </button>
+            <button type="button" className="admin-btn" onClick={handleExport}>
+              Экспорт JSON
+            </button>
+            <label className="admin-btn">
+              Импорт JSON
+              <input
+                type="file"
+                accept="application/json,.json"
+                hidden
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) {
+                    void handleImport(file);
+                  }
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className="admin-btn"
+              onClick={() => setShowPreview((value) => !value)}
+            >
+              {showPreview ? 'Скрыть предпросмотр' : 'Показать предпросмотр'}
+            </button>
+          </div>
+        )}
       </div>
 
       {status ? (
@@ -397,7 +412,9 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
         }
       >
         <main className="admin__editor">
-          {activeModalId && active ? (
+          {activeTab === 'rating' ? (
+            <RatingEditor adminPassword={adminPassword} />
+          ) : activeModalId && active ? (
             <>
               <section className="admin-panel">
                 <h2 className="admin-panel__title">Настройки окна</h2>

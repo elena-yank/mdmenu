@@ -1,0 +1,136 @@
+import { useRating } from '../data/ratingStore';
+import type { RatingParticipant } from '../data/ratingStore';
+import { useCurrentUser } from '../data/userStore';
+
+/** Строка, которую рисует таблица (место может быть неизвестно). */
+interface RatingRow {
+  userId: number;
+  name: string;
+  place: number | null;
+  likes: number;
+  comments: number;
+  points: number;
+}
+
+const formatPoints = (points: number): string => {
+  if (Number.isInteger(points)) {
+    return String(points);
+  }
+  return points.toFixed(2).replace(/\.?0+$/, '');
+};
+
+/** «Рейтинг на 21:57 30.11.2026!» */
+const formatRatingTitle = (iso: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return 'Рейтинг';
+  }
+  const time = date.toLocaleTimeString('ru-RU', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const day = date.toLocaleDateString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+  return `Рейтинг на ${time} ${day}!`;
+};
+
+const toRow = (participant: RatingParticipant): RatingRow => ({
+  userId: participant.userId,
+  name: participant.name,
+  place: participant.place,
+  likes: participant.likes,
+  comments: participant.comments,
+  points: participant.points,
+});
+
+const RatingRowView = ({
+  row,
+  highlight,
+}: {
+  row: RatingRow;
+  highlight?: boolean;
+}) => (
+  <tr className={highlight ? 'rating__row rating__row--me' : 'rating__row'}>
+    <td className="rating__name">{row.name}</td>
+    <td className="rating__place">{row.place ?? '—'}</td>
+    <td className="rating__count">{row.likes}</td>
+    <td className="rating__count">{row.comments}</td>
+    <td className="rating__points">{formatPoints(row.points)}</td>
+  </tr>
+);
+
+/**
+ * Таблица рейтинга внизу страницы «Информация».
+ *
+ * Показывает топ-3 участников и отдельной четвёртой строкой — текущего
+ * пользователя. Даже если он входит в топ-3, его строка дублируется: так
+ * видно свои показатели независимо от места (в том числе 100-го).
+ */
+export const RatingTable = () => {
+  const { snapshot } = useRating();
+  const user = useCurrentUser();
+
+  if (!snapshot) {
+    return null;
+  }
+
+  const top = snapshot.participants.slice(0, 3).map(toRow);
+  const own = user
+    ? snapshot.participants.find((participant) => participant.userId === user.id)
+    : undefined;
+
+  const ownName =
+    own?.name ?? [user?.first_name, user?.last_name].filter(Boolean).join(' ');
+
+  const ownRow: RatingRow | null = user
+    ? {
+        userId: user.id,
+        name: ownName || 'Вы',
+        place: own?.place ?? null,
+        likes: own?.likes ?? 0,
+        comments: own?.comments ?? 0,
+        points: own?.points ?? 0,
+      }
+    : null;
+
+  return (
+    <section className="rating" aria-label="Рейтинг участников">
+      <h3 className="rating__title">{formatRatingTitle(snapshot.updatedAt)}</h3>
+      <p className="rating__subtitle">Период: {snapshot.periodLabel}</p>
+
+      {top.length === 0 && !ownRow ? (
+        <p className="rating__empty">Пока нет данных за этот период.</p>
+      ) : (
+        <div className="rating__table-wrap">
+          <table className="rating__table">
+            <thead>
+              <tr>
+                <th className="rating__name">Участники</th>
+                <th className="rating__place">Место</th>
+                <th className="rating__count" title="Лайки под постами сообщества">
+                  ❤️
+                </th>
+                <th
+                  className="rating__count"
+                  title="Комментарии под постами на стене сообщества"
+                >
+                  💬
+                </th>
+                <th className="rating__points">Баллы</th>
+              </tr>
+            </thead>
+            <tbody>
+              {top.map((row) => (
+                <RatingRowView key={`top-${row.userId}`} row={row} />
+              ))}
+              {ownRow ? <RatingRowView key="me" row={ownRow} highlight /> : null}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+};

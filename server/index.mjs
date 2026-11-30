@@ -23,6 +23,8 @@
  *                    в JSON-файл как зеркало). Если нет — только в файле;
  *  - DB_CONNECT_ATTEMPTS — сколько раз пробовать подключиться к базе
  *                    при старте (по умолчанию 10, пауза 2 с);
+ *  - DB_RECONNECT_INTERVAL_MS — как часто пробовать переподключиться, пока
+ *                    база недоступна (по умолчанию 60000 мс);
  *  - BACKUP_LIMIT  — сколько резервных копий хранить (по умолчанию 20);
  *  - ADMIN_PASSWORD — необязательный пароль в открытом виде; если задан,
  *                     используется вместо PBKDF2-хеша из `admin-password.json`;
@@ -55,12 +57,37 @@ const BACKUP_LIMIT = Number(process.env.BACKUP_LIMIT || 20);
 const MAX_BODY_BYTES = Number(process.env.MAX_BODY_BYTES || 50 * 1024 * 1024);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 
+// --- Рейтинг сообщества ---
+// Ключ сообщества нужен, чтобы сервер мог читать статистику стены
+// (посты, лайки, комментарии, опросы) и считать баллы участников.
+const VK_GROUP_TOKEN = process.env.VK_GROUP_TOKEN || '';
+/** id сообщества без минуса: `123456` (можно передать `-123456` или `club123456`). */
+const VK_GROUP_ID =
+  Number(String(process.env.VK_GROUP_ID || '').replace(/\D+/g, '')) || 0;
+const VK_API_VERSION = '5.199';
+/** Максимум постов, которые просматриваются за один пересчёт. */
+const MAX_RATING_POSTS = Number(process.env.MAX_RATING_POSTS || 100);
+
 const DATABASE_URL = process.env.DATABASE_URL || '';
 const DB_CONNECT_ATTEMPTS = Number(process.env.DB_CONNECT_ATTEMPTS || 10);
 const DB_TABLE = 'app_content';
+/** Как часто пробовать переподключиться, пока база недоступна. */
+const DB_RECONNECT_INTERVAL_MS = Number(
+  process.env.DB_RECONNECT_INTERVAL_MS || 60000,
+);
+/** Пауза между «внеплановыми» попытками при запросах к API. */
+const DB_RECONNECT_COOLDOWN_MS = 5000;
 
 /** Пул PostgreSQL. `null` — храним содержимое в JSON-файле. */
 let pool = null;
+/** Последняя ошибка подключения — показываем её в админке. */
+let lastDbError = null;
+/** Текущая попытка подключения, чтобы не открывать несколько пулов сразу. */
+let connecting = null;
+/** Время последней попытки подключения (для паузы между попытками). */
+let lastConnectAt = 0;
+/** Загруженный пакет `pg` (импортируется один раз). */
+let pgModule;
 
 /** Запущены ли мы внутри контейнера (нужно для проверки тома данных). */
 const IN_DOCKER = existsSync('/.dockerenv');
@@ -119,6 +146,9 @@ const getStorageInfo = () => {
   return {
     storage: pool ? 'postgres' : 'file',
     databaseConfigured: Boolean(DATABASE_URL),
+    // Причина, по которой база не подключилась: ECONNREFUSED, неверный
+    // пароль и т. п. Админка показывает её рядом с предупреждением.
+    databaseError: pool ? null : lastDbError,
     dataMount: mount.kind,
     dataVolumeName: mount.name ?? null,
     // В PostgreSQL данные живут отдельно от контейнера. Файл — только
@@ -141,7 +171,8 @@ const warnAboutStorage = () => {
     console.error(
       '[server] ВНИМАНИЕ: DATABASE_URL задан, но PostgreSQL недоступен — ' +
         'данные пишутся в JSON-файл. Проверьте, что база запущена и строка ' +
-        'подключения верна.',
+        'подключения верна.' +
+        (lastDbError ? ` Последняя ошибка: ${lastDbError}` : ''),
     );
   }
 
@@ -266,13 +297,14 @@ const readFileSnapshot = async () => {
     return {
       content: parsed?.content ?? null,
       links: parsed?.links ?? null,
+      rating: parsed?.rating ?? null,
       updatedAt: typeof parsed?.updatedAt === 'string' ? parsed.updatedAt : null,
     };
   } catch (error) {
     if (error?.code !== 'ENOENT') {
       console.warn('[server] не удалось прочитать данные из файла:', error.message);
     }
-    return { content: null, links: null, updatedAt: null };
+    return { content: null, links: null, rating: null, updatedAt: null };
   }
 };
 
@@ -286,6 +318,7 @@ const rowToSnapshot = (row) => {
   return {
     content: row.content ?? null,
     links: row.links ?? null,
+    rating: row.rating ?? null,
     updatedAt:
       updated instanceof Date
         ? updated.toISOString()
@@ -346,13 +379,15 @@ const backupSnapshot = async (snapshot) => {
 
 /** Читает содержимое: PostgreSQL → JSON-файл → пустой снимок. */
 const readSnapshot = async () => {
+  // База могла быть недоступна при старте и подняться позже — пробуем снова.
+  await ensurePostgres();
   if (pool) {
     try {
       const { rows } = await pool.query(
-        `SELECT content, links, updated_at FROM ${DB_TABLE} WHERE id = 1`,
+        `SELECT content, links, rating, updated_at FROM ${DB_TABLE} WHERE id = 1`,
       );
       const snapshot = rowToSnapshot(rows[0]);
-      if (snapshot && (snapshot.content || snapshot.links)) {
+      if (snapshot && (snapshot.content || snapshot.links || snapshot.rating)) {
         return snapshot;
       }
     } catch (error) {
@@ -371,17 +406,24 @@ const readSnapshot = async () => {
  * в JSON-файл; если база недоступна — остаётся файл, чтобы ничего не потерять.
  */
 const writeSnapshot = async (snapshot) => {
+  // Перед сохранением тоже пробуем восстановить соединение с базой.
+  await ensurePostgres();
   if (pool) {
     try {
       const { rows } = await pool.query(
-        `INSERT INTO ${DB_TABLE} (id, content, links, updated_at)
-         VALUES (1, $1::jsonb, $2::jsonb, now())
+        `INSERT INTO ${DB_TABLE} (id, content, links, rating, updated_at)
+         VALUES (1, $1::jsonb, $2::jsonb, $3::jsonb, now())
          ON CONFLICT (id) DO UPDATE
            SET content = EXCLUDED.content,
                links = EXCLUDED.links,
+               rating = EXCLUDED.rating,
                updated_at = now()
-         RETURNING content, links, updated_at`,
-        [JSON.stringify(snapshot.content), JSON.stringify(snapshot.links)],
+         RETURNING content, links, rating, updated_at`,
+        [
+          JSON.stringify(snapshot.content),
+          JSON.stringify(snapshot.links),
+          JSON.stringify(snapshot.rating ?? null),
+        ],
       );
       const saved = rowToSnapshot(rows[0]) ?? snapshot;
       // Зеркало в файл: быстрый откат и работа без базы.
@@ -401,54 +443,132 @@ const writeSnapshot = async (snapshot) => {
   return snapshot;
 };
 
-/** Подключение к PostgreSQL с повторами: база может стартовать позже. */
-const initPostgres = async () => {
-  let pg;
+/** Загружает пакет `pg` один раз. */
+const loadPg = async () => {
+  if (pgModule) {
+    return pgModule;
+  }
   try {
-    pg = await import('pg');
+    pgModule = await import('pg');
+    return pgModule;
   } catch {
+    lastDbError = 'пакет "pg" не установлен';
     console.error(
       '[server] DATABASE_URL задан, но пакет "pg" не установлен — ' +
         'работаю с JSON-файлом. Выполните `npm install`.',
     );
+    return null;
+  }
+};
+
+/**
+ * Подключается к PostgreSQL. Повторяет попытки `attempts` раз с паузой 2 с:
+ * база может стартовать позже приложения. Возвращает `true`, если пул готов.
+ */
+const connectPostgres = async (attempts = 1) => {
+  if (!DATABASE_URL || pool) {
+    return Boolean(pool);
+  }
+  if (connecting) {
+    return connecting;
+  }
+
+  lastConnectAt = Date.now();
+  connecting = (async () => {
+    const pg = await loadPg();
+    if (!pg) {
+      return false;
+    }
+
+    const candidate = new pg.default.Pool({
+      connectionString: DATABASE_URL,
+      max: 5,
+      connectionTimeoutMillis: 5000,
+    });
+    candidate.on('error', (error) => {
+      lastDbError = error.message;
+      console.error('[server] ошибка соединения PostgreSQL:', error.message);
+    });
+
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      try {
+        await candidate.query(`
+          CREATE TABLE IF NOT EXISTS ${DB_TABLE} (
+            id smallint PRIMARY KEY DEFAULT 1,
+            content jsonb,
+            links jsonb,
+            rating jsonb,
+            updated_at timestamptz NOT NULL DEFAULT now(),
+            CONSTRAINT ${DB_TABLE}_single_row CHECK (id = 1)
+          )
+        `);
+        // Миграция старых таблиц: колонка рейтинга появилась позже.
+        await candidate.query(
+          `ALTER TABLE ${DB_TABLE} ADD COLUMN IF NOT EXISTS rating jsonb`,
+        );
+        pool = candidate;
+        lastDbError = null;
+        console.log('[server] PostgreSQL подключён');
+        return true;
+      } catch (error) {
+        // При переподключении по таймеру не засоряем лог одной и той же
+        // ошибкой каждую минуту — пишем только когда текст изменился.
+        const changed = lastDbError !== error.message;
+        lastDbError = error.message;
+        if (changed || attempts > 1) {
+          console.warn(
+            `[server] PostgreSQL недоступен (попытка ${attempt}/${attempts}): ${error.message}`,
+          );
+        }
+        if (attempt < attempts) {
+          await new Promise((resolveDelay) => setTimeout(resolveDelay, 2000));
+        }
+      }
+    }
+
+    await candidate.end().catch(() => {});
+    return false;
+  })().finally(() => {
+    connecting = null;
+  });
+
+  return connecting;
+};
+
+/**
+ * Пробует подключиться, если база настроена, но пула ещё нет. Вызывается
+ * перед чтением/записью и по таймеру: если PostgreSQL поднялся позже
+ * приложения, сервер подключится сам, без перезапуска контейнера.
+ */
+const ensurePostgres = async () => {
+  if (!DATABASE_URL || pool) {
+    return Boolean(pool);
+  }
+  if (connecting) {
+    return connecting;
+  }
+  if (Date.now() - lastConnectAt < DB_RECONNECT_COOLDOWN_MS) {
     return false;
   }
+  return connectPostgres(1);
+};
 
-  pool = new pg.default.Pool({
-    connectionString: DATABASE_URL,
-    max: 5,
-    connectionTimeoutMillis: 5000,
-  });
-  pool.on('error', (error) => {
-    console.error('[server] ошибка соединения PostgreSQL:', error.message);
-  });
-
-  for (let attempt = 1; attempt <= DB_CONNECT_ATTEMPTS; attempt += 1) {
-    try {
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS ${DB_TABLE} (
-          id smallint PRIMARY KEY DEFAULT 1,
-          content jsonb,
-          links jsonb,
-          updated_at timestamptz NOT NULL DEFAULT now(),
-          CONSTRAINT ${DB_TABLE}_single_row CHECK (id = 1)
-        )
-      `);
-      return true;
-    } catch (error) {
-      console.warn(
-        `[server] PostgreSQL недоступен (попытка ${attempt}/${DB_CONNECT_ATTEMPTS}): ${error.message}`,
-      );
-      if (attempt === DB_CONNECT_ATTEMPTS) {
-        await pool.end().catch(() => {});
-        pool = null;
-        return false;
-      }
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, 2000));
-    }
+/**
+ * Фоновые попытки переподключения. Раньше после неудачи при старте пул
+ * оставался `null` навсегда: сервер писал в файл до ручного перезапуска,
+ * даже если база уже поднялась. Теперь он «догоняет» базу сам.
+ */
+const startDbWatchdog = () => {
+  if (!DATABASE_URL) {
+    return;
   }
-
-  return false;
+  const timer = setInterval(() => {
+    if (!pool) {
+      void ensurePostgres();
+    }
+  }, DB_RECONNECT_INTERVAL_MS);
+  // Таймер не должен удерживать процесс при остановке контейнера.
+  timer.unref?.();
 };
 
 /**
@@ -457,17 +577,17 @@ const initPostgres = async () => {
  */
 const prepareStorage = async () => {
   if (DATABASE_URL) {
-    await initPostgres();
+    await connectPostgres(DB_CONNECT_ATTEMPTS);
   }
 
   if (pool) {
     try {
       const { rows } = await pool.query(
-        `SELECT content, links, updated_at FROM ${DB_TABLE} WHERE id = 1`,
+        `SELECT content, links, rating, updated_at FROM ${DB_TABLE} WHERE id = 1`,
       );
       const existing = rowToSnapshot(rows[0]);
 
-      if (existing && (existing.content || existing.links)) {
+      if (existing && (existing.content || existing.links || existing.rating)) {
         // Держим файловое зеркало свежим на случай проблем с базой.
         await writeFileSnapshot(existing).catch(() => {});
         console.log('[server] хранилище: PostgreSQL (данные загружены)');
@@ -475,7 +595,7 @@ const prepareStorage = async () => {
       }
 
       const legacy = await readFileSnapshot();
-      if (legacy.content || legacy.links) {
+      if (legacy.content || legacy.links || legacy.rating) {
         await writeSnapshot(legacy);
         console.log(
           '[server] хранилище: PostgreSQL (данные перенесены из JSON-файла)',
@@ -508,6 +628,591 @@ const getAuthPassword = (req) => {
   }
 
   return '';
+};
+
+// ---------------------------------------------------------------------------
+// Рейтинг сообщества
+// ---------------------------------------------------------------------------
+
+const DEFAULT_RATING_WEIGHTS = { like: 1, comment: 2, poll: 3, post: 5 };
+
+const RATING_PERIOD_LABELS = {
+  week: 'за текущую неделю',
+  '2weeks': 'за последние 2 недели',
+  '3weeks': 'за последние 3 недели',
+  month: 'за текущий месяц',
+  custom: 'за выбранный период',
+};
+
+/** Москва — UTC+3 круглый год, поэтому смещение фиксированное. */
+const MOSCOW_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+/** Приводит баллы за активности к безопасным неотрицательным числам. */
+const normalizeWeights = (raw) => {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const pick = (key) => {
+    const value = Number(source[key]);
+    return Number.isFinite(value) && value >= 0
+      ? value
+      : DEFAULT_RATING_WEIGHTS[key];
+  };
+  return {
+    like: pick('like'),
+    comment: pick('comment'),
+    poll: pick('poll'),
+    post: pick('post'),
+  };
+};
+
+/** Состояние рейтинга: настройки баллов + последний снимок. */
+const normalizeRatingState = (raw) => {
+  if (!raw || typeof raw !== 'object') {
+    return { weights: { ...DEFAULT_RATING_WEIGHTS }, snapshot: null };
+  }
+  return {
+    weights: normalizeWeights(raw.weights),
+    snapshot:
+      raw.snapshot && typeof raw.snapshot === 'object' ? raw.snapshot : null,
+  };
+};
+
+/** Разбирает дату `YYYY-MM-DD` как полночь по Москве (в UTC-мс). */
+const parseMoscowDate = (value) => {
+  const match = String(value ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const utc = Date.UTC(year, month - 1, day);
+  if (Number.isNaN(utc)) {
+    return null;
+  }
+  return utc - MOSCOW_OFFSET_MS;
+};
+
+/** «2026-11-01» → «01.11.2026». */
+const formatMoscowDate = (value) => {
+  const match = String(value ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}.${match[2]}.${match[1]}` : String(value ?? '');
+};
+
+/**
+ * Границы периода в московском времени.
+ *  - week    — с понедельника текущей недели;
+ *  - 2weeks  — с понедельника прошлой недели;
+ *  - 3weeks  — с понедельника позапрошлой недели;
+ *  - month   — с 1-го числа текущего месяца;
+ *  - custom  — конкретные даты `start`/`end` (включительно).
+ * Возвращает Unix-время в секундах (как в VK API).
+ */
+const getRatingPeriodRange = (period, custom) => {
+  if (period === 'custom') {
+    const startUtc = parseMoscowDate(custom?.start);
+    const endUtc = parseMoscowDate(custom?.end);
+    if (startUtc === null || endUtc === null) {
+      const error = new Error(
+        'Укажите корректные даты начала и конца периода (формат ГГГГ-ММ-ДД).',
+      );
+      error.status = 400;
+      throw error;
+    }
+    if (endUtc < startUtc) {
+      const error = new Error('Дата конца периода раньше даты начала.');
+      error.status = 400;
+      throw error;
+    }
+    return {
+      since: Math.floor(startUtc / 1000),
+      // Конец дня включаем целиком.
+      until: Math.floor((endUtc + 24 * 60 * 60 * 1000) / 1000) - 1,
+    };
+  }
+
+  const now = new Date();
+  const nowMoscow = new Date(now.getTime() + MOSCOW_OFFSET_MS);
+  const year = nowMoscow.getUTCFullYear();
+  const month = nowMoscow.getUTCMonth();
+  const day = nowMoscow.getUTCDate();
+  const weekday = nowMoscow.getUTCDay(); // 0 — воскресенье, 1 — понедельник
+  const daysFromMonday = (weekday + 6) % 7;
+
+  let startMoscowUtc;
+  if (period === 'month') {
+    startMoscowUtc = Date.UTC(year, month, 1);
+  } else {
+    const weeksBack = period === '2weeks' ? 1 : period === '3weeks' ? 2 : 0;
+    startMoscowUtc = Date.UTC(
+      year,
+      month,
+      day - daysFromMonday - weeksBack * 7,
+    );
+  }
+
+  return {
+    since: Math.floor((startMoscowUtc - MOSCOW_OFFSET_MS) / 1000),
+    until: Math.floor(now.getTime() / 1000),
+  };
+};
+
+/** Ключ сообщества: VK разрешает ~20 запросов/с, держим небольшой зазор. */
+let lastVkCallAt = 0;
+const vkThrottle = async () => {
+  const wait = 65 - (Date.now() - lastVkCallAt);
+  if (wait > 0) {
+    await new Promise((resolveWait) => setTimeout(resolveWait, wait));
+  }
+  lastVkCallAt = Date.now();
+};
+
+/** Вызов метода VK API ключом сообщества с повтором при лимите запросов. */
+const callVk = async (method, params, attempt = 0) => {
+  await vkThrottle();
+
+  const body = new URLSearchParams({
+    ...params,
+    access_token: VK_GROUP_TOKEN,
+    v: VK_API_VERSION,
+  });
+
+  const response = await fetch(`https://api.vk.com/method/${method}`, {
+    method: 'POST',
+    body,
+  });
+  const payload = await response.json();
+
+  if (payload.error) {
+    // 6 — too many requests, 10 — internal server error: пробуем ещё раз.
+    if ((payload.error.error_code === 6 || payload.error.error_code === 10) && attempt < 3) {
+      await new Promise((resolveWait) =>
+        setTimeout(resolveWait, 600 * (attempt + 1)),
+      );
+      return callVk(method, params, attempt + 1);
+    }
+    const error = new Error(
+      payload.error.error_msg ?? `${method}: ошибка VK API`,
+    );
+    error.code = payload.error.error_code;
+    throw error;
+  }
+
+  return payload.response;
+};
+
+/** Посты сообщества, опубликованные не раньше `since`. */
+const fetchVkPosts = async (since) => {
+  const posts = [];
+  const count = 100;
+  let offset = 0;
+  let total = Infinity;
+
+  while (offset < total && posts.length < MAX_RATING_POSTS) {
+    const response = await callVk('wall.get', {
+      owner_id: -VK_GROUP_ID,
+      count,
+      offset,
+      filter: 'all',
+    });
+    total = Number(response?.count) || 0;
+    const items = Array.isArray(response?.items) ? response.items : [];
+    if (items.length === 0) {
+      break;
+    }
+
+    let reachedOlder = false;
+    for (const post of items) {
+      if (Number(post.date) < since) {
+        reachedOlder = true;
+        continue;
+      }
+      posts.push(post);
+      if (posts.length >= MAX_RATING_POSTS) {
+        break;
+      }
+    }
+
+    if (reachedOlder) {
+      break;
+    }
+    offset += count;
+    if (offset >= total) {
+      break;
+    }
+  }
+
+  return posts;
+};
+
+/** Пользователи, поставившие лайк посту. */
+const fetchPostLikes = async (postId) => {
+  const users = [];
+  const count = 1000;
+  let offset = 0;
+  let total = Infinity;
+
+  while (offset < total) {
+    const response = await callVk('likes.getList', {
+      type: 'post',
+      owner_id: -VK_GROUP_ID,
+      item_id: postId,
+      count,
+      offset,
+    });
+    total = Number(response?.count) || 0;
+    const items = Array.isArray(response?.items) ? response.items : [];
+    users.push(...items);
+    if (items.length === 0) {
+      break;
+    }
+    offset += count;
+    if (offset >= total) {
+      break;
+    }
+  }
+
+  return users;
+};
+
+/** Комментарии под постом, написанные не раньше `since`. */
+const fetchPostComments = async (postId, since) => {
+  const comments = [];
+  const count = 100;
+  let offset = 0;
+  let total = Infinity;
+
+  while (offset < total) {
+    const response = await callVk('wall.getComments', {
+      owner_id: -VK_GROUP_ID,
+      post_id: postId,
+      count,
+      offset,
+      sort: 'asc',
+      need_likes: 0,
+    });
+    total = Number(response?.count) || 0;
+    const items = Array.isArray(response?.items) ? response.items : [];
+    for (const comment of items) {
+      if (Number(comment.date) >= since && Number(comment.from_id) > 0) {
+        comments.push(Number(comment.from_id));
+      }
+    }
+    if (items.length === 0) {
+      break;
+    }
+    offset += count;
+    if (offset >= total) {
+      break;
+    }
+  }
+
+  return comments;
+};
+
+/** Участники опроса, прикреплённого к посту. */
+const fetchPollVoters = async (poll) => {
+  const voters = [];
+  const count = 1000;
+  let offset = 0;
+  let total = Infinity;
+
+  while (offset < total) {
+    const response = await callVk('polls.getVoters', {
+      owner_id: Number(poll.owner_id) || -VK_GROUP_ID,
+      poll_id: poll.id,
+      count,
+      offset,
+      fields: 'photo_100',
+    });
+
+    // Ответ бывает двух видов: { count, items } или объект по answer_id.
+    const items = Array.isArray(response?.items)
+      ? response.items
+      : Object.values(response ?? {}).flatMap((answer) =>
+          Array.isArray(answer?.items) ? answer.items : [],
+        );
+
+    total = Number(response?.count) || items.length;
+    for (const voter of items) {
+      if (voter && Number(voter.id) > 0) {
+        voters.push(Number(voter.id));
+      }
+    }
+    if (items.length === 0) {
+      break;
+    }
+    offset += count;
+    if (offset >= total) {
+      break;
+    }
+  }
+
+  return voters;
+};
+
+/** Имена и аватары участников: users.get пачками по 1000. */
+const fetchVkUsers = async (ids) => {
+  const result = new Map();
+  const unique = [...new Set(ids)].filter((id) => id > 0);
+
+  for (let index = 0; index < unique.length; index += 1000) {
+    const chunk = unique.slice(index, index + 1000);
+    const response = await callVk('users.get', {
+      user_ids: chunk.join(','),
+      fields: 'photo_100',
+    });
+    for (const user of Array.isArray(response) ? response : []) {
+      const name = [user.first_name, user.last_name]
+        .filter((part) => part && part !== 'DELETED')
+        .join(' ')
+        .trim();
+      result.set(Number(user.id), {
+        name: name || `Пользователь #${user.id}`,
+        photo: typeof user.photo_100 === 'string' ? user.photo_100 : null,
+      });
+    }
+  }
+
+  return result;
+};
+
+/** Считает рейтинг участников сообщества за указанный период. */
+const computeRating = async (period, weights, custom) => {
+  if (!VK_GROUP_TOKEN) {
+    throw new Error(
+      'Не задан VK_GROUP_TOKEN: сервер не может читать статистику сообщества. ' +
+        'Добавьте ключ сообщества в переменные окружения.',
+    );
+  }
+  if (!VK_GROUP_ID) {
+    throw new Error(
+      'Не задан VK_GROUP_ID: неизвестно, для какого сообщества считать рейтинг.',
+    );
+  }
+
+  const { since, until } = getRatingPeriodRange(period, custom);
+  const warnings = [];
+  const warn = (message) => {
+    if (!warnings.includes(message)) {
+      warnings.push(message);
+    }
+  };
+
+  const posts = await fetchVkPosts(since);
+  const likesByUser = new Map();
+  const commentsByUser = new Map();
+  const pollsByUser = new Map();
+  const postsByUser = new Map();
+
+  const bump = (map, userId, amount = 1) => {
+    if (!userId || userId <= 0) {
+      return;
+    }
+    map.set(userId, (map.get(userId) ?? 0) + amount);
+  };
+
+  for (const post of posts) {
+    const authorId = Number(post.from_id);
+    if (authorId > 0) {
+      bump(postsByUser, authorId);
+    }
+
+    try {
+      const likers = await fetchPostLikes(post.id);
+      for (const userId of likers) {
+        bump(likesByUser, Number(userId));
+      }
+    } catch (error) {
+      warn(`Не удалось получить лайки поста ${post.id}: ${error.message}`);
+    }
+
+    try {
+      const commenters = await fetchPostComments(post.id, since);
+      for (const userId of commenters) {
+        bump(commentsByUser, userId);
+      }
+    } catch (error) {
+      warn(`Не удалось получить комментарии поста ${post.id}: ${error.message}`);
+    }
+
+    const attachments = Array.isArray(post.attachments) ? post.attachments : [];
+    for (const attachment of attachments) {
+      const poll = attachment?.type === 'poll' ? attachment.poll : null;
+      if (!poll) {
+        continue;
+      }
+      if (Number(poll.created) && Number(poll.created) < since) {
+        continue;
+      }
+      try {
+        const voters = await fetchPollVoters(poll);
+        for (const userId of voters) {
+          bump(pollsByUser, userId);
+        }
+      } catch (error) {
+        warn(`Не удалось получить опрос ${poll.id}: ${error.message}`);
+      }
+    }
+  }
+
+  const userIds = new Set([
+    ...likesByUser.keys(),
+    ...commentsByUser.keys(),
+    ...pollsByUser.keys(),
+    ...postsByUser.keys(),
+  ]);
+
+  let profiles = new Map();
+  try {
+    profiles = await fetchVkUsers([...userIds]);
+  } catch (error) {
+    warn(`Не удалось получить имена участников: ${error.message}`);
+  }
+
+  const participants = [...userIds]
+    .map((userId) => {
+      const likes = likesByUser.get(userId) ?? 0;
+      const comments = commentsByUser.get(userId) ?? 0;
+      const polls = pollsByUser.get(userId) ?? 0;
+      const posts = postsByUser.get(userId) ?? 0;
+      const points =
+        likes * weights.like +
+        comments * weights.comment +
+        polls * weights.poll +
+        posts * weights.post;
+      const profile = profiles.get(userId);
+      return {
+        userId,
+        name: profile?.name ?? `Пользователь #${userId}`,
+        photo: profile?.photo ?? null,
+        place: 0,
+        likes,
+        comments,
+        polls,
+        posts,
+        points: Math.round(points * 100) / 100,
+      };
+    })
+    .filter((participant) => participant.points > 0)
+    .sort(
+      (a, b) =>
+        b.points - a.points ||
+        b.likes + b.comments - (a.likes + a.comments) ||
+        a.name.localeCompare(b.name, 'ru'),
+    );
+
+  participants.forEach((participant, index) => {
+    participant.place = index + 1;
+  });
+
+  return {
+    period,
+    periodLabel:
+      period === 'custom'
+        ? `с ${formatMoscowDate(custom?.start)} по ${formatMoscowDate(custom?.end)}`
+        : RATING_PERIOD_LABELS[period],
+    periodStart: new Date(since * 1000).toISOString(),
+    periodEnd: new Date(until * 1000).toISOString(),
+    updatedAt: new Date().toISOString(),
+    participants,
+    warnings,
+    totalPosts: posts.length,
+  };
+};
+
+/** Читает состояние рейтинга из общего снимка. */
+const readRatingState = async () => {
+  const snapshot = await readSnapshot();
+  return normalizeRatingState(snapshot.rating);
+};
+
+/** Сохраняет состояние рейтинга, не трогая содержимое и ссылки. */
+const saveRatingState = async (rating) => {
+  const previous = await readSnapshot();
+  const snapshot = {
+    content: previous.content ?? null,
+    links: previous.links ?? null,
+    rating,
+    updatedAt: new Date().toISOString(),
+  };
+  const saved = await writeSnapshot(snapshot);
+  await backupSnapshot(previous);
+  return saved;
+};
+
+/** API настроек и пересчёта рейтинга. */
+const handleRatingApi = async (req, res) => {
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    const rating = await readRatingState();
+    sendJson(res, 200, { rating, ...getStorageInfo() });
+    return;
+  }
+
+  if (req.method !== 'PUT' && req.method !== 'POST') {
+    res.setHeader('Allow', 'GET, HEAD, PUT, POST, OPTIONS');
+    sendJson(res, 405, { error: 'Метод не поддерживается.' });
+    return;
+  }
+
+  if (!verifyPassword(getAuthPassword(req))) {
+    sendJson(res, 401, { error: 'Неверный пароль администратора.' });
+    return;
+  }
+
+  let parsed;
+  try {
+    const raw = await readRequestBody(req, MAX_BODY_BYTES);
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch (error) {
+    if (error?.code === 'TOO_LARGE') {
+      sendJson(res, 413, {
+        error: `Слишком большой запрос (максимум ${Math.round(MAX_BODY_BYTES / 1024 / 1024)} МБ).`,
+      });
+      return;
+    }
+    sendJson(res, 400, { error: 'Тело запроса — не JSON.' });
+    return;
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    sendJson(res, 400, { error: 'Ожидается объект настроек рейтинга.' });
+    return;
+  }
+
+  const weights = normalizeWeights(parsed.weights);
+
+  try {
+    if (req.method === 'PUT') {
+      // Сохраняем только баллы, последний снимок оставляем как есть.
+      const current = await readRatingState();
+      const saved = await saveRatingState({
+        weights,
+        snapshot: current.snapshot,
+      });
+      sendJson(res, 200, { ...saved, ...getStorageInfo() });
+      return;
+    }
+
+    // POST — пересчёт за выбранный период.
+    if (!Object.prototype.hasOwnProperty.call(RATING_PERIOD_LABELS, parsed.period)) {
+      sendJson(res, 400, { error: 'Неизвестный период рейтинга.' });
+      return;
+    }
+
+    const custom =
+      parsed.period === 'custom'
+        ? { start: parsed.start, end: parsed.end }
+        : null;
+
+    const snapshot = await computeRating(parsed.period, weights, custom);
+    const saved = await saveRatingState({ weights, snapshot });
+    sendJson(res, 200, { ...saved, ...getStorageInfo() });
+  } catch (error) {
+    console.error('[server] рейтинг:', error);
+    sendJson(res, error?.status === 400 ? 400 : 500, {
+      error: error.message || 'Не удалось рассчитать рейтинг.',
+    });
+  }
 };
 
 const handleApi = async (req, res) => {
@@ -566,15 +1271,17 @@ const handleApi = async (req, res) => {
     return;
   }
 
-  const snapshot = {
-    content: parsed.content ?? null,
-    links: parsed.links ?? null,
-    updatedAt: new Date().toISOString(),
-  };
-
   try {
     // Предыдущая версия уходит в резервные копии перед перезаписью.
     const previous = await readSnapshot();
+    const snapshot = {
+      content: parsed.content ?? null,
+      links: parsed.links ?? null,
+      // Рейтинг обновляется отдельным запросом: публикация содержимого
+      // не должна стирать уже рассчитанный снимок.
+      rating: previous.rating ?? null,
+      updatedAt: new Date().toISOString(),
+    };
     const saved = await writeSnapshot(snapshot);
     await backupSnapshot(previous);
     sendJson(res, 200, { ...saved, ...getStorageInfo() });
@@ -687,6 +1394,11 @@ const server = createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === `${BASE_PATH}/api/rating`) {
+      await handleRatingApi(req, res);
+      return;
+    }
+
     if (pathname === BASE_PATH) {
       res.writeHead(301, { Location: `${BASE_PATH}/` });
       res.end();
@@ -724,6 +1436,7 @@ process.on('SIGINT', () => void shutdown());
 const start = async () => {
   await prepareStorage();
   warnAboutStorage();
+  startDbWatchdog();
   server.listen(PORT, () => {
     const info = getStorageInfo();
     const mountLabel =

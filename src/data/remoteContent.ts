@@ -12,9 +12,17 @@ import { applyContent, getContentSnapshot } from './contentStore';
 import type { ContentMap } from './contentStore';
 import { applyLinks, getLinksSnapshot } from './linkStore';
 import type { TileLinksMap } from './linkStore';
+import { applyRating } from './ratingStore';
+import type {
+  RatingDateRange,
+  RatingPeriod,
+  RatingWeights,
+} from './ratingStore';
 
 /** Эндпоинт API. `BASE_URL` всегда заканчивается на `/`. */
 const API_URL = `${import.meta.env.BASE_URL}api/content`;
+/** Эндпоинт настроек и обновления рейтинга. */
+const RATING_URL = `${import.meta.env.BASE_URL}api/rating`;
 
 /** Где сервер хранит опубликованное содержимое. */
 export type StorageKind = 'postgres' | 'file';
@@ -26,6 +34,8 @@ export interface StorageInfo {
   storage: StorageKind;
   /** Задан ли DATABASE_URL (даже если база сейчас недоступна). */
   databaseConfigured: boolean;
+  /** Последняя ошибка подключения к PostgreSQL (если база недоступна). */
+  databaseError: string | null;
   dataMount: DataMountKind;
   dataVolumeName: string | null;
   /**
@@ -38,6 +48,7 @@ export interface StorageInfo {
 interface SnapshotPayload extends Partial<StorageInfo> {
   content?: unknown;
   links?: unknown;
+  rating?: unknown;
   updatedAt?: string | null;
   error?: string;
 }
@@ -67,6 +78,8 @@ const rememberStorage = (data: SnapshotPayload | null) => {
     storageInfo = {
       storage: data.storage,
       databaseConfigured: Boolean(data.databaseConfigured),
+      databaseError:
+        typeof data.databaseError === 'string' ? data.databaseError : null,
       dataMount: data.dataMount ?? 'unknown',
       dataVolumeName: data.dataVolumeName ?? null,
       persistent: Boolean(data.persistent),
@@ -119,6 +132,11 @@ const applySnapshot = (data: SnapshotPayload | null): boolean => {
 
   if (data.links && typeof data.links === 'object') {
     applyLinks(data.links);
+    applied = true;
+  }
+
+  if (data.rating && typeof data.rating === 'object') {
+    applyRating(data.rating);
     applied = true;
   }
 
@@ -240,6 +258,91 @@ export const ensurePublished = async (password: string): Promise<void> => {
 
   await publishContent(getContentSnapshot(), getLinksSnapshot(), password);
 };
+
+export type RatingActionResult =
+  | { ok: true }
+  | { ok: false; error: string; offline?: boolean };
+
+/**
+ * Отправляет на сервер настройки рейтинга или команду пересчёта.
+ * Пароль администратора проверяется на сервере так же, как при публикации
+ * содержимого.
+ */
+const requestRating = async (
+  method: 'PUT' | 'POST',
+  body: unknown,
+  password: string,
+): Promise<RatingActionResult> => {
+  let response: Response;
+
+  try {
+    response = await fetch(RATING_URL, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Password': password,
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return {
+      ok: false,
+      offline: true,
+      error:
+        'Сервер недоступен — проверьте, что контейнер запущен, и повторите.',
+    };
+  }
+
+  const data = (await response
+    .json()
+    .catch(() => null)) as SnapshotPayload | null;
+
+  if (!response.ok) {
+    if (STORAGE_UNAVAILABLE_STATUSES.has(response.status)) {
+      return {
+        ok: false,
+        offline: true,
+        error: `Сервер хранения недоступен (код ${response.status}).`,
+      };
+    }
+    return {
+      ok: false,
+      error: data?.error ?? `Не удалось обновить рейтинг (код ${response.status}).`,
+    };
+  }
+
+  if (data?.rating && typeof data.rating === 'object') {
+    applyRating(data.rating);
+  }
+
+  return { ok: true };
+};
+
+/** Сохраняет, сколько баллов даёт каждая активность. */
+export const saveRatingSettings = (
+  weights: RatingWeights,
+  password: string,
+): Promise<RatingActionResult> => requestRating('PUT', { weights }, password);
+
+/**
+ * Пересчитывает рейтинг за выбранный период и сохраняет снимок.
+ * Для периода `custom` передаются конкретные даты начала и конца.
+ */
+export const refreshRating = (
+  period: RatingPeriod,
+  weights: RatingWeights,
+  password: string,
+  range?: RatingDateRange,
+): Promise<RatingActionResult> =>
+  requestRating(
+    'POST',
+    {
+      period,
+      weights,
+      ...(range ? { start: range.start, end: range.end } : {}),
+    },
+    password,
+  );
 
 /**
  * Поддерживает содержимое в актуальном состоянии без перезагрузки страницы:

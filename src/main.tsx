@@ -7,6 +7,7 @@ import { App } from './App';
 import { initVk, subscribeAppearance } from './vkBridge';
 import type { Appearance } from './vkBridge';
 import { startContentSync } from './data/remoteContent';
+import { setCurrentUser } from './data/userStore';
 
 /**
  * Корневой компонент: провайдеры VKUI + инициализация vk-bridge.
@@ -15,8 +16,13 @@ const Root = () => {
   const [appearance, setAppearance] = useState<Appearance>('light');
 
   useEffect(() => {
-    // VKWebAppInit обязателен для мини-приложения
-    void initVk();
+    // VKWebAppInit обязателен для мини-приложения.
+    // Заодно запоминаем пользователя: его строка нужна в таблице рейтинга.
+    void initVk().then((user) => {
+      if (user) {
+        setCurrentUser(user);
+      }
+    });
 
     // Содержимое окон берём с сервера, чтобы правки из админки приходили
     // во все клиенты (включая WebView ВК), а не жили в одном браузере.

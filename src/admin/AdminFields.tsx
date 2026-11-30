@@ -37,7 +37,7 @@ export const TextInput = ({
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
-  type?: 'text' | 'url' | 'number';
+  type?: 'text' | 'url' | 'number' | 'date';
   min?: number;
   max?: number;
 }) => (

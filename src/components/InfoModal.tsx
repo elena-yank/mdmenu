@@ -11,6 +11,7 @@ import { Icon24Dismiss } from '@vkontakte/icons';
 import { MENU_ITEMS, isModalItem } from '../data/menu';
 import { getModalContent, useContent } from '../data/contentStore';
 import { ModalBlocks } from './ModalBlocks';
+import { RatingTable } from './RatingTable';
 
 interface InfoModalProps {
   activeModal: string | null;
@@ -54,6 +55,8 @@ export const InfoModal = ({ activeModal, onClose }: InfoModalProps) => {
           >
             <Div>
               <ModalBlocks blocks={modal.blocks} />
+              {/* Рейтинг показываем только на странице «Информация». */}
+              {item.id === 'info' ? <RatingTable /> : null}
             </Div>
             {/*
               Кнопка закреплена внизу области прокрутки: в длинных окнах
