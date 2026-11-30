@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Panel, PanelHeader, PanelHeaderButton, Snackbar } from '@vkontakte/vkui';
-import { Icon24Add, Icon24Done } from '@vkontakte/icons';
+import { Icon24Add, Icon24Done, Icon24Settings } from '@vkontakte/icons';
 import { InfoModal } from './components/InfoModal';
 import { Tile } from './components/Tile';
 import { MENU_ITEMS, isModalItem } from './data/menu';
@@ -425,18 +425,12 @@ export const App = () => {
   // ссылку на редактор, чтобы его можно было открыть внутри ВК и получить
   // пользовательский токен для рейтинга через VK Bridge.
   useEffect(() => {
-    // Вне ВКонтакте ссылку не показываем вовсе: там роль из адреса можно
-    // подделать, а админка и так открывается по прямому адресу.
-    if (!isVkEmbedded()) {
-      setCanOpenAdmin(false);
-      return;
-    }
+    // В части клиентов ВК роль пользователя в сообществе не передаётся,
+    // поэтому иконку настроек показываем всем внутри ВК. Доступа это не
+    // даёт: редактор закрыт паролем, который проверяется на сервере,
+    // а все привилегированные запросы без пароля отклоняются.
     void getLaunchParams().then((params) => {
-      setCanOpenAdmin(
-        params.groupRole === 'admin' ||
-          params.groupRole === 'editor' ||
-          params.groupRole === 'moder',
-      );
+      setCanOpenAdmin(isVkEmbedded() || Boolean(params.appId));
     });
   }, []);
 
@@ -543,12 +537,13 @@ export const App = () => {
           <>
             {canOpenAdmin ? (
               <PanelHeaderButton
-                aria-label="Открыть редактор содержимого"
+                aria-label="Админка"
+                title="Админка"
                 onClick={() => {
                   window.location.href = `${import.meta.env.BASE_URL}admin/content/edit`;
                 }}
               >
-                Админка
+                <Icon24Settings />
               </PanelHeaderButton>
             ) : null}
             <PanelHeaderButton
