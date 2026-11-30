@@ -336,10 +336,16 @@ export type UserTokenResult =
  * `wall.get`, `likes.getList`, `wall.getComments` и `polls.getVoters`
  * (ошибка 27). Пользовательский токен эти методы читать может.
  *
+ * VK Bridge разрешает только ограниченный набор scope:
+ * `friends, photos, video, stories, pages, status, notes, wall, docs, groups,
+ * stats, group_messages, market`. Отдельных `polls`/`likes` в этом списке
+ * нет, поэтому запрашиваем `wall`: его достаточно для чтения стены, лайков
+ * и комментариев. Для опросов может понадобиться сервисный ключ.
+ *
  * Работает только внутри ВКонтакте: вне VK bridge недоступен.
  */
 export const getUserAccessToken = async (
-  scope = 'wall,polls',
+  scope = 'wall',
 ): Promise<UserTokenResult> => {
   const launch = await getLaunchParams();
 

@@ -140,7 +140,7 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
     setTokenBusy(true);
     setTokenMessage(null);
 
-    const access = await getUserAccessToken('wall,polls');
+    const access = await getUserAccessToken('wall');
     if (!access.ok) {
       setTokenBusy(false);
       setTokenMessage({ kind: 'error', text: access.message });
@@ -273,10 +273,10 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
         <h2 className="admin-panel__title">Доступ к статистике ВКонтакте</h2>
         <p className="admin-hint">
           Ключ сообщества не может читать стену (VK возвращает ошибку 27).
-          Нужен пользовательский токен с правами «стена» и «опросы» либо
-          сервисный ключ приложения. Если открыть админку внутри ВК (кнопка
-          «Админка» в меню приложения), сработает кнопка ниже. Если вы в
-          обычном браузере — создайте сервисный ключ в{' '}
+          Нужен пользовательский токен с правом «стена» либо сервисный ключ
+          приложения. Если открыть админку внутри ВК (шестерёнка в шапке
+          меню), сработает кнопка ниже. Если вы в обычном браузере —
+          создайте сервисный ключ в{' '}
           <a
             href="https://dev.vk.com/ru/apps"
             target="_blank"
@@ -342,7 +342,8 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
           <p className="admin-hint">
             Подойдёт сервисный ключ доступа приложения (dev.vk.com →
             «Мои приложения» → приложение → «Настройки» → «Сервисный ключ
-            доступа») или пользовательский токен с правами wall, likes, polls.
+            доступа») или пользовательский токен с правом wall. Для опросов
+            может понадобиться сервисный ключ.
           </p>
           <div className="admin-rating-manual__row">
             <TextInput
