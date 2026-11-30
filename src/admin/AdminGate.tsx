@@ -20,14 +20,14 @@ export const AdminGate = ({
     }
     setChecking(true);
     setError(null);
-    const ok = await verifyPassword(password);
+    const result = await verifyPassword(password);
     setChecking(false);
-    if (ok) {
+    if (result.ok) {
       // Пароль нужен и серверу: он проверяет его при публикации содержимого.
       onUnlock(password);
       setPassword('');
     } else {
-      setError('Неверный пароль. Попробуйте ещё раз.');
+      setError(result.error);
     }
   };
 

@@ -7,8 +7,10 @@ import { MENU_ITEMS, isModalItem } from './data/menu';
 import type { MenuItem } from './data/menu';
 import { isEditableTileId, useTileLinks } from './data/linkStore';
 import {
+  getLaunchParams,
   getSectionFromVk,
   installCommunityWidget,
+  isVkEmbedded,
   openVkApp,
   openVkLink,
   subscribeNavigation,
@@ -51,6 +53,12 @@ export const App = () => {
   const [modalKey, setModalKey] = useState(0);
   const [installing, setInstalling] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
+  /**
+   * Можно ли показать ссылку на админку. Показываем её администраторам,
+   * редакторам и модераторам сообщества: пароль всё равно спрашивается
+   * на самой странице редактора.
+   */
+  const [canOpenAdmin, setCanOpenAdmin] = useState(false);
   const tileLinks = useTileLinks();
   /**
    * Сброс навигационного состояния при закрытии окна. Заполняется внутри
@@ -413,6 +421,25 @@ export const App = () => {
     };
   }, []);
 
+  // Узнаём роль пользователя в сообществе: администраторам показываем
+  // ссылку на редактор, чтобы его можно было открыть внутри ВК и получить
+  // пользовательский токен для рейтинга через VK Bridge.
+  useEffect(() => {
+    // Вне ВКонтакте ссылку не показываем вовсе: там роль из адреса можно
+    // подделать, а админка и так открывается по прямому адресу.
+    if (!isVkEmbedded()) {
+      setCanOpenAdmin(false);
+      return;
+    }
+    void getLaunchParams().then((params) => {
+      setCanOpenAdmin(
+        params.groupRole === 'admin' ||
+          params.groupRole === 'editor' ||
+          params.groupRole === 'moder',
+      );
+    });
+  }, []);
+
   // Уведомление об установке виджета скрываем самостоятельно.
   useEffect(() => {
     if (!toast) {
@@ -513,14 +540,26 @@ export const App = () => {
     <Panel className="menu-panel">
       <PanelHeader
         after={
-          <PanelHeaderButton
-            aria-label="Установить виджет в сообщество"
-            disabled={installing}
-            onClick={() => void handleInstallWidget()}
-          >
-            <Icon24Add />
-            {installing ? '…' : 'Виджет'}
-          </PanelHeaderButton>
+          <>
+            {canOpenAdmin ? (
+              <PanelHeaderButton
+                aria-label="Открыть редактор содержимого"
+                onClick={() => {
+                  window.location.href = `${import.meta.env.BASE_URL}admin/content/edit`;
+                }}
+              >
+                Админка
+              </PanelHeaderButton>
+            ) : null}
+            <PanelHeaderButton
+              aria-label="Установить виджет в сообщество"
+              disabled={installing}
+              onClick={() => void handleInstallWidget()}
+            >
+              <Icon24Add />
+              {installing ? '…' : 'Виджет'}
+            </PanelHeaderButton>
+          </>
         }
       >
         ► МЕНЮ

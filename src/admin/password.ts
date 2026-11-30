@@ -1,84 +1,68 @@
 /**
  * Проверка пароля администратора.
  *
- * В коде НЕТ самого пароля — хранится только соль и результат
- * PBKDF2-HMAC-SHA256 (в `admin-password.json`). Проверка выполняется
- * в браузере через Web Crypto, поэтому даже зная хеш восстановить пароль
- * перебором крайне дорого.
+ * Сам пароль и его хеш в клиентскую сборку не попадают: браузер отправляет
+ * пароль на сервер (`POST /api/admin/verify`), а сервер сверяет его с
+ * PBKDF2-хешем из `admin-password.json`. Так хеш нельзя скачать вместе с
+ * JS-бандлом и подобрать пароль офлайн.
  *
- * Тот же файл читает сервер ([`server/index.mjs`](server/index.mjs)) и
- * проверяет пароль при публикации содержимого, так что правки не может
- * сохранить посторонний, даже если обойдёт клиентскую проверку.
+ * Серверные операции (публикация содержимого, настройки и обновление
+ * рейтинга, сохранение токена) всё равно требуют этот же пароль, поэтому
+ * обойти клиентскую проверку и что-то сохранить посторонний не сможет.
  */
 
-import passwordConfig from '../../admin-password.json';
+/** Эндпоинт проверки пароля. `BASE_URL` всегда заканчивается на `/`. */
+const VERIFY_URL = `${import.meta.env.BASE_URL}api/admin/verify`;
 
-/** Соль в base64 (16 случайных байт). */
-const SALT_BASE64 = passwordConfig.salt;
+export type PasswordCheckResult =
+  | { ok: true }
+  | { ok: false; error: string; offline?: boolean };
 
-/** Количество итераций PBKDF2. */
-const ITERATIONS = passwordConfig.iterations;
-
-/** Ожидаемый ключ PBKDF2 (32 байта) в base64. */
-const HASH_BASE64 = passwordConfig.hash;
-
-const base64ToArrayBuffer = (value: string): ArrayBuffer => {
-  const binary = atob(value);
-  const buffer = new ArrayBuffer(binary.length);
-  const bytes = new Uint8Array(buffer);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return buffer;
-};
-
-/** Сравнение без утечки по времени. */
-const timingSafeEqual = (a: Uint8Array, b: Uint8Array): boolean => {
-  if (a.length !== b.length) {
-    return false;
-  }
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    diff |= a[i] ^ b[i];
-  }
-  return diff === 0;
-};
-
-/** Доступен ли Web Crypto (нужен HTTPS или localhost). */
+/** Доступна ли защищённая передача пароля (HTTPS или localhost). */
 export const isPasswordCheckSupported = (): boolean =>
-  typeof crypto !== 'undefined' && Boolean(crypto.subtle);
+  typeof window !== 'undefined' && window.isSecureContext;
 
-/** Возвращает true, если пароль совпадает с сохранённым хешем. */
-export const verifyPassword = async (password: string): Promise<boolean> => {
-  if (!isPasswordCheckSupported() || !password) {
-    return false;
+/** Проверяет пароль на сервере. */
+export const verifyPassword = async (
+  password: string,
+): Promise<PasswordCheckResult> => {
+  if (!password) {
+    return { ok: false, error: 'Введите пароль.' };
   }
 
+  let response: Response;
   try {
-    const encoder = new TextEncoder();
-    const keyMaterial = await crypto.subtle.importKey(
-      'raw',
-      encoder.encode(password),
-      'PBKDF2',
-      false,
-      ['deriveBits'],
-    );
-    const bits = await crypto.subtle.deriveBits(
-      {
-        name: 'PBKDF2',
-        salt: base64ToArrayBuffer(SALT_BASE64),
-        iterations: ITERATIONS,
-        hash: 'SHA-256',
-      },
-      keyMaterial,
-      256,
-    );
-
-    return timingSafeEqual(
-      new Uint8Array(bits),
-      new Uint8Array(base64ToArrayBuffer(HASH_BASE64)),
-    );
+    response = await fetch(VERIFY_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
   } catch {
-    return false;
+    return {
+      ok: false,
+      offline: true,
+      error:
+        'Сервер недоступен. Проверьте, что контейнер запущен, и повторите.',
+    };
   }
+
+  if (response.ok) {
+    return { ok: true };
+  }
+
+  if (response.status === 429) {
+    return {
+      ok: false,
+      error: 'Слишком много попыток входа. Подождите несколько минут.',
+    };
+  }
+
+  if (response.status === 401) {
+    return { ok: false, error: 'Неверный пароль. Попробуйте ещё раз.' };
+  }
+
+  return {
+    ok: false,
+    error: `Не удалось проверить пароль (код ${response.status}).`,
+  };
 };

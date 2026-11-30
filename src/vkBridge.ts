@@ -28,6 +28,9 @@ const schemeToAppearance = (scheme: string): Appearance => {
   return 'dark';
 };
 
+/** Открыто ли приложение внутри клиента ВКонтакте. */
+export const isVkEmbedded = (): boolean => bridge.isEmbedded();
+
 /**
  * Инициализация мини-приложения.
  * Вне VK (в обычном браузере) вызовы отклоняются — это нормально,
@@ -294,24 +297,31 @@ export const getSectionFromVk = async (): Promise<string | null> => {
  * Внутри VK — через bridge, вне VK — из query-строки адреса (там их нет, вернутся null).
  */
 export const getLaunchParams = async (): Promise<LaunchParams> => {
-  // VK передаёт параметры запуска в query-строке — читаем их сразу, без ожидания bridge.
   const fromUrl = readLaunchParamsFromUrl();
-  if (fromUrl.appId) {
-    return fromUrl;
+
+  // Внутри VK доверяем ответу bridge, а не query-строке: параметры в адресе
+  // можно подделать (например, выставить себе роль администратора сообщества
+  // и увидеть ссылку на админку). Bridge возвращает настоящие параметры
+  // запуска от клиента ВКонтакте.
+  if (bridge.isEmbedded()) {
+    try {
+      const params = await withTimeout(
+        bridge.send('VKWebAppGetLaunchParams'),
+        QUICK_TIMEOUT_MS,
+      );
+      const parsed = readLaunchParams(
+        params as unknown as Record<string, unknown>,
+      );
+      if (parsed.appId) {
+        return parsed;
+      }
+    } catch {
+      // Bridge не ответил — используем параметры из адреса.
+    }
   }
 
-  // Вне VK bridge не отвечает на запросы — не ждём его вхолостую.
-  if (!bridge.isEmbedded()) {
-    return fromUrl;
-  }
-
-  try {
-    const params = await withTimeout(bridge.send('VKWebAppGetLaunchParams'), QUICK_TIMEOUT_MS);
-    const parsed = readLaunchParams(params as unknown as Record<string, unknown>);
-    return parsed.appId ? parsed : fromUrl;
-  } catch {
-    return fromUrl;
-  }
+  // Вне VK bridge не отвечает на запросы — остаются параметры из адреса.
+  return fromUrl;
 };
 
 export type UserTokenResult =

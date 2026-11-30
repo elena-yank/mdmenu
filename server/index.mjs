@@ -638,6 +638,88 @@ const getAuthPassword = (req) => {
 };
 
 // ---------------------------------------------------------------------------
+// Вход администратора
+// ---------------------------------------------------------------------------
+
+/** Окно и лимит попыток входа с одного IP. */
+const ADMIN_LOGIN_WINDOW_MS = 5 * 60 * 1000;
+const ADMIN_LOGIN_MAX_ATTEMPTS = 20;
+/** ip → { count, resetAt }. */
+const adminLoginAttempts = new Map();
+
+const getClientIp = (req) => {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress ?? 'unknown';
+};
+
+/** Учитывает попытку входа. `false` — лимит исчерпан. */
+const registerAdminLoginAttempt = (req) => {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const entry = adminLoginAttempts.get(ip);
+
+  if (!entry || entry.resetAt <= now) {
+    adminLoginAttempts.set(ip, {
+      count: 1,
+      resetAt: now + ADMIN_LOGIN_WINDOW_MS,
+    });
+    return true;
+  }
+
+  entry.count += 1;
+  return entry.count <= ADMIN_LOGIN_MAX_ATTEMPTS;
+};
+
+const clearAdminLoginAttempts = (req) => {
+  adminLoginAttempts.delete(getClientIp(req));
+};
+
+/**
+ * Проверка пароля администратора.
+ *
+ * Хеш пароля больше не попадает в клиентскую сборку: браузер присылает
+ * пароль сюда, сервер сверяет его с `admin-password.json`. Плюс ограничение
+ * числа попыток, чтобы пароль нельзя было перебирать.
+ */
+const handleAdminVerify = async (req, res) => {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST, OPTIONS');
+    sendJson(res, 405, { error: 'Метод не поддерживается.' });
+    return;
+  }
+
+  if (!registerAdminLoginAttempt(req)) {
+    sendJson(res, 429, {
+      error: 'Слишком много попыток входа. Попробуйте через несколько минут.',
+    });
+    return;
+  }
+
+  let parsed;
+  try {
+    const raw = await readRequestBody(req, 16 * 1024);
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch {
+    sendJson(res, 400, { error: 'Тело запроса — не JSON.' });
+    return;
+  }
+
+  const password =
+    parsed && typeof parsed.password === 'string' ? parsed.password : '';
+
+  if (!verifyPassword(password)) {
+    sendJson(res, 401, { error: 'Неверный пароль администратора.' });
+    return;
+  }
+
+  clearAdminLoginAttempts(req);
+  sendJson(res, 200, { ok: true });
+};
+
+// ---------------------------------------------------------------------------
 // Рейтинг сообщества
 // ---------------------------------------------------------------------------
 
@@ -1571,6 +1653,11 @@ const server = createServer(async (req, res) => {
     if (pathname === '/healthz' || pathname === `${BASE_PATH}/healthz`) {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('ok\n');
+      return;
+    }
+
+    if (pathname === `${BASE_PATH}/api/admin/verify`) {
+      await handleAdminVerify(req, res);
       return;
     }
 

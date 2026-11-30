@@ -578,8 +578,8 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
 
 /**
  * Точка входа админки: сначала пароль, затем редактор.
- * Пароль проверяется по PBKDF2-хешу (см. `password.ts`), сам пароль в коде
- * не хранится.
+ * Пароль проверяется на сервере (см. `password.ts`), хеш в клиентскую
+ * сборку не попадает, сам пароль в коде не хранится.
  */
 export const AdminEditor = () => {
   const [password, setPassword] = useState<string | null>(null);
