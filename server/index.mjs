@@ -2,7 +2,7 @@
  * Сервер мини-приложения.
  *
  * Делает две вещи:
- *  1. раздаёт собранную статику из `dist` по подпути `/worldmenu/`;
+ *  1. раздаёт собранную статику из `dist` по подпути `/schoolmenu/`;
  *  2. хранит опубликованное содержимое (`content` + `links`) в PostgreSQL
  *     (если задан `DATABASE_URL`) или в JSON-файле, и отдаёт его всем
  *     клиентам (включая WebView ВКонтакте).
@@ -14,11 +14,11 @@
  *
  * Переменные окружения:
  *  - PORT          — порт (по умолчанию 8080);
- *  - BASE_PATH     — подпуть приложения (по умолчанию `/worldmenu`);
+ *  - BASE_PATH     — подпуть приложения (по умолчанию `/schoolmenu`);
  *  - STATIC_DIR    — папка со сборкой (по умолчанию `./dist`);
  *  - DATA_DIR      — папка с данными (по умолчанию `./data`);
  *  - DATABASE_URL  — строка подключения PostgreSQL, например
- *                    `postgresql://postgres:password@localhost:5432/vidget`.
+ *                    `postgresql://postgres:password@localhost:5432/schoolmenu`.
  *                    Если задана — содержимое хранится в базе (и дублируется
  *                    в JSON-файл как зеркало). Если нет — только в файле;
  *  - DB_CONNECT_ATTEMPTS — сколько раз пробовать подключиться к базе
@@ -48,7 +48,7 @@ import { gzipSync } from 'node:zlib';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8080);
-const BASE_PATH = (process.env.BASE_PATH ?? '/worldmenu').replace(/\/+$/, '');
+const BASE_PATH = (process.env.BASE_PATH ?? '/schoolmenu').replace(/\/+$/, '');
 const STATIC_DIR = resolve(process.env.STATIC_DIR || join(ROOT, 'dist'));
 const DATA_DIR = resolve(process.env.DATA_DIR || join(ROOT, 'data'));
 const DATA_FILE = join(DATA_DIR, 'content.json');
@@ -129,8 +129,8 @@ const IN_DOCKER = existsSync('/.dockerenv');
  * пустой — именно так правки админки и «сбрасываются» после пересоздания.
  *
  * Возвращает:
- *  - `named`     — именованный том (`-v vidget-data:/app/data`) — безопасно;
- *  - `bind`      — папка хоста (`-v /opt/vidget/data:/app/data`) — безопасно;
+ *  - `named`     — именованный том (`-v schoolmenu-data:/app/data`) — безопасно;
+ *  - `bind`      — папка хоста (`-v /opt/schoolmenu/data:/app/data`) — безопасно;
  *  - `anonymous` — анонимный том Docker — данные привязаны к контейнеру;
  *  - `none`      — том не смонтирован, пишем в слой контейнера;
  *  - `unknown`   — не удалось определить (не Linux, нет /proc).
@@ -209,7 +209,7 @@ const warnAboutStorage = () => {
       '[server] ВНИМАНИЕ: /app/data — АНОНИМНЫЙ том Docker. Он привязан к ' +
         'текущему контейнеру: после `docker rm` новый контейнер получит пустой ' +
         'том, и правки админки пропадут. Запускайте с ' +
-        '`-v vidget-data:/app/data`.',
+        '`-v schoolmenu-data:/app/data`.',
     );
   }
 
@@ -217,7 +217,7 @@ const warnAboutStorage = () => {
     console.warn(
       '[server] ВНИМАНИЕ: /app/data не смонтирован постоянным томом — при ' +
         'пересоздании контейнера правки пропадут. Добавьте ' +
-        '`-v vidget-data:/app/data`.',
+        '`-v schoolmenu-data:/app/data`.',
     );
   }
 };

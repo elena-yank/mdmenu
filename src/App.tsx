@@ -40,7 +40,7 @@ const ADMIN_GROUP_ROLES = new Set(['admin', 'editor', 'moder']);
 
 /**
  * Админка содержимого открывается по адресу `<base>/admin/content/edit`
- * (в опубликованной версии — `/worldmenu/admin/content/edit`).
+ * (в опубликованной версии — `/schoolmenu/admin/content/edit`).
  */
 const ADMIN_CONTENT_SUFFIX = '/admin/content/edit';
 
@@ -89,7 +89,7 @@ export const App = () => {
      * отличить устаревшие параметры запуска от свежего адреса: VK может
      * переиспользовать WebView и отдавать `hash` предыдущего запуска.
      */
-    const LAST_SECTION_KEY = 'worldmenu:last-section';
+    const LAST_SECTION_KEY = 'schoolmenu:last-section';
 
     /**
      * Убирает раздел из фрагмента адреса, не вызывая `hashchange`.

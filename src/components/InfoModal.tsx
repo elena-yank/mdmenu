@@ -21,7 +21,8 @@ interface InfoModalProps {
 /**
  * Один ModalRoot на всё приложение: активное окно определяется по id плитки.
  * Содержимое берётся из хранилища — его можно менять в визуальном редакторе
- * по адресу `/worldmenu/admin/content/edit`.
+ * по адресу `/schoolmenu/admin/content/edit`. Рейтинг показывается внизу
+ * страницы «Информация», под всеми текстами и разделами.
  */
 export const InfoModal = ({ activeModal, onClose }: InfoModalProps) => {
   const content = useContent();

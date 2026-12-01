@@ -91,7 +91,7 @@ export const isRatingPeriod = (value: unknown): value is RatingPeriod =>
   typeof value === 'string' && (RATING_PERIODS as string[]).includes(value);
 
 /** Ключ в localStorage, под которым лежит последний снимок рейтинга. */
-const STORAGE_KEY = 'worldmenu:rating:v1';
+const STORAGE_KEY = 'schoolmenu:rating:v1';
 
 const toNumber = (value: unknown, fallback: number): number => {
   const parsed = Number(value);

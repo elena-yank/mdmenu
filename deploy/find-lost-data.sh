@@ -18,7 +18,7 @@
 set -eu
 
 OUTPUT="${1:-}"
-IMAGE="${IMAGE:-vidget}"
+IMAGE="${IMAGE:-quidditch-schoolmenu}"
 
 # Проверяем, что образ есть локально (чтобы не тянуть его из сети зря).
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
@@ -70,5 +70,5 @@ done
 if [ "$found" = 0 ]; then
   echo "Томов с /app/data/content.json не найдено."
   echo "Проверьте также PostgreSQL:"
-  echo "  sudo -u postgres psql -d vidget -c \"select updated_at, length(content::text) from app_content;\""
+  echo "  sudo -u postgres psql -d schoolmenu -c \"select updated_at, length(content::text) from app_content;\""
 fi

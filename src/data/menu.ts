@@ -8,16 +8,6 @@ import hatWidgetImage from '../assets/hat1.png';
 import wandWidgetImage from '../assets/wand1.png';
 import adminWidgetImage from '../assets/admin1.png';
 import quibblerWidgetImage from '../assets/quibbler1.png';
-import hpworldImage from '../assets/hpworld.jpg';
-import hpschoolImage from '../assets/hpschool.jpg';
-import lanaImage from '../assets/lana.jpg';
-import grifImage from '../assets/grif.jpg';
-import ravenImage from '../assets/raven.jpg';
-import pufImage from '../assets/puf.jpg';
-import slyImage from '../assets/sly.jpg';
-import designerImage from '../assets/designer.jpg';
-import zavhozImage from '../assets/zavhoz.jpg';
-import anketaImage from '../assets/anketa.jpg';
 
 /**
  * Оформление блока. Все поля необязательны: пустой объект — оформление
@@ -105,7 +95,7 @@ export interface SectionRow {
 }
 
 /**
- * Раздел «Придиры» — узел вложенного списка.
+ * Раздел страницы — узел вложенного списка.
  *
  * Клик по строке раскрывает содержимое: подразделы (`children`),
  * таблицу с картинками (`rows`) и прикреплённые файлы (`attachments`).
@@ -152,7 +142,7 @@ export type ModalBlock =
   | { type: 'staff'; items: StaffCard[]; style?: BlockStyle }
   /** Список прикреплённых файлов. */
   | { type: 'attachments'; items: Attachment[]; style?: BlockStyle }
-  /** Вложенный список разделов (используется в окне «Придира»). */
+  /** Вложенный список разделов с раскрывающимися подразделами. */
   | { type: 'sections'; items: SectionNode[]; style?: BlockStyle };
 
 interface MenuItemBase {
@@ -198,10 +188,18 @@ export type MenuItem = ModalMenuItem | LinkMenuItem | UrlMenuItem;
 
 export const isModalItem = (item: MenuItem): item is ModalMenuItem => item.kind === 'modal';
 
+/** Подпись кнопки закрытия по умолчанию для всех страниц. */
+const CLOSE_LABEL = '↩ ВЕРНУТЬСЯ В МЕНЮ';
+
+/** Начальный текст каждой страницы — его меняют в админке. */
+const HELLO_BLOCKS: ModalBlock[] = [{ type: 'text', value: 'привет мир' }];
+
 /**
  * Содержимое меню.
- * Чтобы добавить раздел — допишите объект в массив:
- * плитка и модальное окно появятся автоматически.
+ *
+ * Все пять разделов — редактируемые страницы (`kind: 'modal'`). Их текст,
+ * разделы и подразделы со скрывающимися списками настраиваются в админке
+ * `/schoolmenu/admin/content/edit`. Значения ниже — только стартовые.
  */
 export const MENU_ITEMS: MenuItem[] = [
   {
@@ -212,172 +210,30 @@ export const MENU_ITEMS: MenuItem[] = [
     widgetImage: infoWidgetImage,
     accent: '#10151B',
     modalTitle: 'Информация',
-    closeLabel: '↩ ВЕРНУТЬСЯ В МЕНЮ',
-    blocks: [
-      { type: 'heading', value: 'Добро пожаловать в Хогвартс!' },
-      {
-        type: 'rich',
-        parts: [
-          {
-            type: 'text',
-            value: 'Школа Чародейства и Волшебства Хогвартс',
-            bold: true,
-          },
-          {
-            type: 'text',
-            value:
-              ' — ролевая игра по вселенной Гарри Поттера, где Вы сможете создать собственного персонажа, пройти обучение магии, обрести друзей и написать свою уникальную историю в стенах легендарной школы.',
-          },
-        ],
-      },
-      {
-        type: 'text',
-        value:
-          'Ролевая игра носит не только развлекательный, но и обучающий характер. Обучение проходит на русском языке, по московскому времени (GMT+3).',
-      },
-      {
-        type: 'rich',
-        parts: [
-          {
-            type: 'text',
-            value: 'Для участия необходимо быть подписанным на две группы:',
-            bold: true,
-          },
-        ],
-      },
-      {
-        type: 'rich',
-        parts: [
-          { type: 'text', value: '➤ ' },
-          {
-            type: 'link',
-            value: 'Мир Гарри Поттера',
-            href: 'https://vk.ru/magichogwarts_school',
-            bold: true,
-          },
-          { type: 'text', value: ' — основная группа проекта.' },
-        ],
-      },
-      {
-        type: 'image',
-        src: hpworldImage,
-        alt: 'Мир Гарри Поттера',
-        href: 'https://vk.ru/magichogwarts_school',
-      },
-      {
-        type: 'rich',
-        parts: [
-          { type: 'text', value: '➤ ' },
-          {
-            type: 'link',
-            value: 'Школа Чародейства и Волшебства Хогвартс',
-            href: 'https://vk.ru/magichogwarts_rp',
-            bold: true,
-          },
-          { type: 'text', value: ' — непосредственно игровая площадка.' },
-        ],
-      },
-      {
-        type: 'image',
-        src: hpschoolImage,
-        alt: 'Школа Чародейства и Волшебства Хогвартс',
-        href: 'https://vk.ru/magichogwarts_rp',
-      },
-      {
-        type: 'heading',
-        value: 'Чтобы стать частью волшебного мира, Вам предстоит:',
-      },
-      {
-        type: 'rich',
-        parts: [
-          { type: 'text', value: '➤ Получить собственную волшебную палочку в ' },
-          {
-            type: 'link',
-            value: 'Лавке Олливандера',
-            href: 'https://vk.ru/app54660044',
-          },
-          { type: 'text', value: '.' },
-        ],
-      },
-      {
-        type: 'rich',
-        parts: [
-          { type: 'text', value: '➤ Пройти ' },
-          {
-            type: 'link',
-            value: 'Распределение',
-            href: 'https://vk.ru/topic-127125958_46837734',
-          },
-          { type: 'text', value: ' на факультет.' },
-        ],
-      },
-      {
-        type: 'text',
-        value: '➤ Создать и продумать историю своего персонажа.',
-      },
-      {
-        type: 'text',
-        value:
-          'После прохождения всех необходимых этапов с Вами свяжется декан факультета и добавит в игру.',
-      },
-      {
-        type: 'rich',
-        parts: [
-          { type: 'text', value: 'Создатель и директор школы — ' },
-          {
-            type: 'link',
-            value: 'Лана МакДауэл',
-            href: 'https://vk.ru/lanamcdowel',
-          },
-          { type: 'text', value: '.' },
-        ],
-      },
-      {
-        type: 'rich',
-        parts: [
-          {
-            type: 'text',
-            value:
-              'После успешного окончания семи курсов Вы получите аттестат и сможете продолжить свою магическую историю в ',
-          },
-          {
-            type: 'link',
-            value: 'Магических деревнях',
-            href: 'https://vk.ru/magicalvillages',
-          },
-          {
-            type: 'text',
-            value:
-              ', развивая персонажа и внося личный вклад в мир магических профессий.',
-          },
-        ],
-      },
-      {
-        type: 'note',
-        label: 'Примечание.',
-        value:
-          'Администрация школы может по своему усмотрению не принять вас в игру, не сообщая причины.',
-      },
-    ],
+    closeLabel: CLOSE_LABEL,
+    blocks: HELLO_BLOCKS,
   },
   {
-    kind: 'link',
+    kind: 'modal',
     id: 'distribution',
     title: 'Распределение',
     image: hatImage,
     widgetImage: hatWidgetImage,
     accent: '#2D3343',
-    url: 'https://vk.ru/topic-127125958_46837734',
+    modalTitle: 'Распределение',
+    closeLabel: CLOSE_LABEL,
+    blocks: HELLO_BLOCKS,
   },
   {
-    kind: 'app',
+    kind: 'modal',
     id: 'stick',
     title: 'Получить палочку',
     image: wandImage,
     widgetImage: wandWidgetImage,
     accent: '#262322',
-    appId: 54660044,
-    url: 'https://vk.ru/app54660044',
+    modalTitle: 'Получить палочку',
+    closeLabel: CLOSE_LABEL,
+    blocks: HELLO_BLOCKS,
   },
   {
     kind: 'modal',
@@ -387,90 +243,8 @@ export const MENU_ITEMS: MenuItem[] = [
     widgetImage: adminWidgetImage,
     accent: '#27253A',
     modalTitle: 'Администрация',
-    closeLabel: '↩ ВЕРНУТЬСЯ В МЕНЮ',
-    blocks: [
-      {
-        type: 'staff',
-        items: [
-          {
-            src: lanaImage,
-            alt: 'Лана МакДауэл',
-            role: 'Основатель и директор Хогвартса:',
-            name: 'Лана МакДауэл',
-            href: 'https://vk.ru/lanamcdowel',
-          },
-        ],
-      },
-      {
-        type: 'staff',
-        items: [
-          {
-            src: grifImage,
-            alt: 'Минерва МакГонагалл',
-            role: 'Декан Гриффиндора:',
-            name: 'Минерва МакГонагалл',
-            href: 'https://vk.ru/id1086084509',
-          },
-          {
-            src: ravenImage,
-            alt: 'Филиус Флитвик',
-            role: 'Декан Когтеврана:',
-            name: 'Филиус Флитвик',
-            href: 'https://vk.ru/id778667265',
-          },
-        ],
-      },
-      {
-        type: 'staff',
-        items: [
-          {
-            src: pufImage,
-            alt: 'Помона Стебель',
-            role: 'Декан Пуффендуя:',
-            name: 'Помона Стебель',
-            href: 'https://vk.ru/id1124252902',
-          },
-          {
-            src: slyImage,
-            alt: 'Северус Снейп',
-            role: 'Декан Слизерина:',
-            name: 'Северус Снейп',
-            href: 'https://vk.ru/sevssnape',
-          },
-        ],
-      },
-      {
-        type: 'staff',
-        items: [
-          {
-            src: designerImage,
-            alt: 'Одетте Линчевски',
-            role: 'Контент-мейкер группы:',
-            name: 'Одетте Линчевски',
-            href: 'https://vk.ru/id522479471',
-          },
-        ],
-      },
-      {
-        type: 'staff',
-        items: [
-          {
-            src: zavhozImage,
-            alt: 'Гаррик Олливандер',
-            role: 'Заведующий учебной частью:',
-            name: 'Гаррик Олливандер',
-            href: 'https://vk.ru/id816701694',
-          },
-          {
-            src: anketaImage,
-            alt: 'Рейчел Агирре',
-            role: 'Анкетолог Хогвартса:',
-            name: 'Рейчел Агирре',
-            href: 'https://vk.ru/id1116628747',
-          },
-        ],
-      },
-    ],
+    closeLabel: CLOSE_LABEL,
+    blocks: HELLO_BLOCKS,
   },
   {
     kind: 'modal',
@@ -480,7 +254,7 @@ export const MENU_ITEMS: MenuItem[] = [
     widgetImage: quibblerWidgetImage,
     accent: '#591919',
     modalTitle: 'Придира',
-    closeLabel: '↩ ВЕРНУТЬСЯ В МЕНЮ',
-    blocks: [{ type: 'text', value: 'привет мир' }],
+    closeLabel: CLOSE_LABEL,
+    blocks: HELLO_BLOCKS,
   },
 ];

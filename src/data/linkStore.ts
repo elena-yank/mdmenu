@@ -22,7 +22,7 @@ export interface TileLink {
 export type TileLinksMap = Record<EditableTileId, TileLink>;
 
 /** Ключ в localStorage, под которым лежат правки ссылок. */
-const STORAGE_KEY = 'worldmenu:links:v1';
+const STORAGE_KEY = 'schoolmenu:links:v1';
 
 export const isEditableTileId = (id: string): id is EditableTileId =>
   (EDITABLE_TILE_IDS as string[]).includes(id);

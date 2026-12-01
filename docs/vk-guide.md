@@ -32,7 +32,7 @@
 
 ```
 index.html                  # точка входа, <div id="root">
-server/index.mjs            # статика + API содержимого (GET/PUT /worldmenu/api/content)
+server/index.mjs            # статика + API содержимого (GET/PUT /schoolmenu/api/content)
 admin-password.json         # соль и PBKDF2-хеш пароля (клиент + сервер)
 src/main.tsx                # провайдеры VKUI + инициализация VK + тема + синхронизация контента
 src/App.tsx                 # экран: PanelHeader + сетка плиток + обработка клика
@@ -47,7 +47,7 @@ src/components/InfoModal.tsx# ModalRoot + ModalPage, рендер блоков �
 src/styles.css              # сетка, плитки, блоки контента
 src/assets/*.svg            # картинки плиток
 scripts/upload-widget-icons.mjs # загрузка картинок плиток в коллекцию сообщества
-vite.config.ts              # сборка, dev-сервер на 5173, прокси /worldmenu/api
+vite.config.ts              # сборка, dev-сервер на 5173, прокси /schoolmenu/api
 ```
 
 ### 2.2. Поток запуска
@@ -93,8 +93,8 @@ vite.config.ts              # сборка, dev-сервер на 5173, прок
 автоматически для каждой плитки `kind: 'modal'`, контент собирается из блоков
 `lead / heading / text / list / facts / contacts`.
 
-Правки из визуального редактора (`/worldmenu/admin/content/edit`) публикуются на сервер
-(`PUT /worldmenu/api/content`) и хранятся в JSON-файле в томе `/app/data`. При запуске
+Правки из визуального редактора (`/schoolmenu/admin/content/edit`) публикуются на сервер
+(`PUT /schoolmenu/api/content`) и хранятся в JSON-файле в томе `/app/data`. При запуске
 приложение загружает эту версию ([`src/data/remoteContent.ts`](src/data/remoteContent.ts)),
 поэтому изменения видны и в браузере, и в WebView ВКонтакте без переустановки.
 `localStorage` используется только как локальный кеш на случай недоступности сервера.

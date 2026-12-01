@@ -2,8 +2,16 @@ import { useSyncExternalStore } from 'react';
 import { MENU_ITEMS, isModalItem } from './menu';
 import type { ModalBlock, ModalMenuItem } from './menu';
 
-/** Окна, содержимое которых можно редактировать в админке. */
-export type EditableModalId = 'info' | 'administration' | 'pridira';
+/**
+ * Окна, содержимое которых можно редактировать в админке.
+ * Здесь перечислены ВСЕ разделы меню: у каждого своя редактируемая страница.
+ */
+export type EditableModalId =
+  | 'info'
+  | 'distribution'
+  | 'stick'
+  | 'administration'
+  | 'pridira';
 
 /** Содержимое одного модального окна. */
 export interface ModalContent {
@@ -16,18 +24,22 @@ export type ContentMap = Record<EditableModalId, ModalContent>;
 
 export const EDITABLE_MODAL_IDS: EditableModalId[] = [
   'info',
+  'distribution',
+  'stick',
   'administration',
   'pridira',
 ];
 
 export const MODAL_LABELS: Record<EditableModalId, string> = {
   info: 'Информация',
+  distribution: 'Распределение',
+  stick: 'Получить палочку',
   administration: 'Администрация',
   pridira: 'Придира',
 };
 
 /** Ключ в localStorage, под которым лежат правки. */
-const STORAGE_KEY = 'worldmenu:content:v1';
+const STORAGE_KEY = 'schoolmenu:content:v1';
 
 const isEditableId = (id: string): id is EditableModalId =>
   (EDITABLE_MODAL_IDS as string[]).includes(id);

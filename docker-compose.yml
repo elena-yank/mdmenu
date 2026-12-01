@@ -1,19 +1,19 @@
 services:
-  worldmenu:
+  schoolmenu:
     build: .
-    image: quidditch-worldmenu:latest
-    container_name: quidditch-worldmenu
+    image: quidditch-schoolmenu:latest
+    container_name: quidditch-schoolmenu
     restart: unless-stopped
     ports:
-      # Контейнер слушает только localhost:8087 — снаружи его закрывает
+      # Контейнер слушает только localhost:8088 — снаружи его закрывает
       # системный nginx (см. deploy/server-nginx.conf), который проксирует
-      # https://<домен>/worldmenu/ на http://127.0.0.1:8087/worldmenu/.
-      # Если нужен прямой доступ по сети — замените на '8087:80'.
-      - '127.0.0.1:8087:80'
+      # https://<домен>/schoolmenu/ на http://127.0.0.1:8088/schoolmenu/.
+      # Если нужен прямой доступ по сети — замените на '8088:80'.
+      - '127.0.0.1:8088:80'
     volumes:
       # Файловое зеркало и резервные копии (data/backups). Даже если
       # основное хранилище — PostgreSQL, этот том нужен для бэкапов.
-      - worldmenu-data:/app/data
+      - schoolmenu-data:/app/data
     extra_hosts:
       # Чтобы контейнер видел PostgreSQL, запущенный на хосте, по имени
       # host.docker.internal (в Linux без этого имени нет).
@@ -24,9 +24,9 @@ services:
       #
       # ВАЖНО: внутри контейнера localhost — это сам контейнер, а не хост.
       # Если PostgreSQL запущен на хосте, используйте host.docker.internal:
-      #   DATABASE_URL=postgresql://postgres:password@host.docker.internal:5432/vidget
+      #   DATABASE_URL=postgresql://postgres:password@host.docker.internal:5432/schoolmenu
       # Если база поднята отдельным сервисом compose — используйте его имя:
-      #   DATABASE_URL=postgresql://postgres:password@db:5432/vidget
+      #   DATABASE_URL=postgresql://postgres:password@db:5432/schoolmenu
       DATABASE_URL: ${DATABASE_URL:-}
       DB_CONNECT_ATTEMPTS: ${DB_CONNECT_ATTEMPTS:-10}
       # Рейтинг сообщества: отдельный ключ сообщества и его id
@@ -39,4 +39,4 @@ services:
       # ADMIN_PASSWORD: ''
 
 volumes:
-  worldmenu-data:
+  schoolmenu-data:

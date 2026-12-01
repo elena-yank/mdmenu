@@ -1,6 +1,6 @@
 # VK Mini App «Меню-плитки»
 
-Мини-приложение для VK: главный экран — сетка плиток с изображениями. Плитка может открывать диалоговое окно с информацией или другое мини-приложение VK.
+Мини-приложение для VK: главный экран — сетка плиток с изображениями. Каждая плитка открывает редактируемую страницу с текстом, разделами и подразделами.
 
 Стек: **React 18 + TypeScript + VKUI 6 + vk-bridge + Vite**.
 
@@ -8,20 +8,22 @@
 
 | № | Плитка | Действие |
 | --- | --- | --- |
-| 1 | Информация | Окно с текстом «привет мир» |
+| 1 | Информация | Окно с текстом «привет мир» и рейтингом внизу |
 | 2 | Распределение | Окно с текстом «привет мир» |
-| 3 | Получить палочку | Открывает приложение VK [app54660044](https://vk.ru/app54660044) |
+| 3 | Получить палочку | Окно с текстом «привет мир» |
 | 4 | Администрация | Окно с текстом «привет мир» |
 | 5 | Придира | Окно с текстом «привет мир» |
 
-Приложение VK открывается через `VKWebAppOpenApp` (`app_id: 54660044`). Если bridge недоступен (обычный браузер) — открывается ссылка `https://vk.ru/app54660044`.
+Все пять страниц полностью редактируются в админке: заголовок, текст,
+разделы и подразделы со скрывающимися списками, картинки и файлы.
+Начальный текст каждой страницы — «привет мир».
 
 ## Возможности
 
 - Пять вертикальных плиток-колонок на всю высоту экрана (все разделы в один ряд по горизонтали).
 - Модальные окна VKUI (`ModalRoot` + `ModalPage`) — одно окно на каждую плитку-раздел.
-- Контент окна собирается из блоков: `lead`, `heading`, `text`, `list`, `facts`, `contacts`.
-- Плитка-ссылка открывает другое мини-приложение VK.
+- Контент окна собирается из блоков: `lead`, `heading`, `text`, `list`, `facts`, `contacts`, `sections` и др.
+- Разделы `sections` показываются скрывающимися списками (`details`/`summary`), подразделы вкладываются на любую глубину.
 - Виджет сообщества: кнопка «Виджет» в шапке устанавливает блок меню в верхнюю часть страницы сообщества.
 - Инициализация `VKWebAppInit` при старте.
 - Автоматическое переключение светлой/тёмной темы вслед за настройками VK.
@@ -170,7 +172,7 @@ VK_RATING_GROUP_ID=123456789
 Если рабочего токена нет, «Обновить виджет» попробует посчитать рейтинг
 **прямо в браузере администратора** через ВКонтакте
 ([`src/data/ratingCompute.ts`](src/data/ratingCompute.ts)) и отправит на сервер
-готовый снимок (`POST /worldmenu/api/rating/snapshot`). Вызовы VK API при этом
+готовый снимок (`POST /schoolmenu/api/rating/snapshot`). Вызовы VK API при этом
 идут через `VKWebAppCallAPIMethod`, а не напрямую: прямой `fetch` к
 `api.vk.com` из мини-приложения блокируется CORS (`Failed to fetch`), потому что
 VK отдаёт `Access-Control-Allow-Origin` только своим доменам. Браузерный расчёт
@@ -181,16 +183,16 @@ VK отдаёт `Access-Control-Allow-Origin` только своим домен
 
 ## Запуск
 
-Приложение опубликовано по адресу **https://quidditch.aurorhq.ru/worldmenu/** —
-поэтому в [`vite.config.ts`](vite.config.ts) задан `base: '/worldmenu/'`, и локально
+Приложение опубликовано по адресу **https://quidditch.aurorhq.ru/schoolmenu/** —
+поэтому в [`vite.config.ts`](vite.config.ts) задан `base: '/schoolmenu/'`, и локально
 оно тоже открывается по подпути.
 
 ```bash
 npm install
 npm run server   # API содержимого на http://localhost:8080 (нужен для сохранения из админки)
-npm run dev      # http://localhost:5173/worldmenu/ (Vite проксирует /worldmenu/api → :8080)
+npm run dev      # http://localhost:5173/schoolmenu/ (Vite проксирует /schoolmenu/api → :8080)
 npm run build    # проверка типов + production-сборка в dist/
-npm run preview  # локальный предпросмотр сборки: http://localhost:4173/worldmenu/
+npm run preview  # локальный предпросмотр сборки: http://localhost:4173/schoolmenu/
 ```
 
 > Без запущенного `npm run server` приложение работает на локальном кеше
@@ -204,23 +206,23 @@ npm run preview  # локальный предпросмотр сборки: htt
 
 В проекте есть multi-stage [`Dockerfile`](Dockerfile): статика собирается на `node:20-alpine`,
 а в контейнере её раздаёт небольшой сервер [`server/index.mjs`](server/index.mjs) по подпути
-`/worldmenu/`. Он же хранит опубликованное содержимое админки — без этого правки
+`/schoolmenu/`. Он же хранит опубликованное содержимое админки — без этого правки
 оставались бы в `localStorage` одного браузера и не попадали в приложение ВК.
 
 ```bash
-# сборка и запуск (контейнер слушает http://127.0.0.1:8087/worldmenu/)
+# сборка и запуск (контейнер слушает http://127.0.0.1:8088/schoolmenu/)
 docker compose up -d --build
 
 # или без compose
-docker build -t quidditch-worldmenu .
-docker run -d -p 127.0.0.1:8087:80 -v worldmenu-data:/app/data \
-  -e DATABASE_URL="postgresql://postgres:password@host.docker.internal:5432/vidget" \
+docker build -t quidditch-schoolmenu .
+docker run -d -p 127.0.0.1:8088:80 -v schoolmenu-data:/app/data \
+  -e DATABASE_URL="postgresql://postgres:password@host.docker.internal:5432/schoolmenu" \
   --add-host host.docker.internal:host-gateway \
-  --name quidditch-worldmenu quidditch-worldmenu
+  --name quidditch-schoolmenu quidditch-schoolmenu
 ```
 
 По умолчанию содержимое хранится в JSON-файле в томе `/app/data`
-(в compose — `worldmenu-data`), поэтому переживает пересборку и перезапуск
+(в compose — `schoolmenu-data`), поэтому переживает пересборку и перезапуск
 контейнера. Если задан `DATABASE_URL`, основным хранилищем становится
 PostgreSQL (см. [«Хранение в PostgreSQL»](#хранение-в-postgresql)).
 
@@ -232,14 +234,14 @@ PostgreSQL (см. [«Хранение в PostgreSQL»](#хранение-в-post
 контейнер получает пустой — правки админки выглядят «сброшенными».
 
 ```bash
-sudo docker rm -f vidget-container
+sudo docker rm -f schoolmenu-container
 sudo docker run -d --restart=always \
-  --name vidget-container \
+  --name schoolmenu-container \
   --network=host \
-  -e PORT=8087 \
-  -e DATABASE_URL="postgresql://postgres:password@localhost:5432/vidget" \
-  -v vidget-data:/app/data \
-  vidget
+  -e PORT=8088 \
+  -e DATABASE_URL="postgresql://postgres:password@localhost:5432/schoolmenu" \
+  -v schoolmenu-data:/app/data \
+  schoolmenu
 ```
 
 Или готовым скриптом: [`deploy/run-container.sh`](deploy/run-container.sh).
@@ -248,7 +250,7 @@ sudo docker run -d --restart=always \
 Проверить, что данные действительно переживут пересоздание контейнера:
 
 ```bash
-curl -s http://127.0.0.1:8087/worldmenu/api/content | head -c 300
+curl -s http://127.0.0.1:8088/schoolmenu/api/content | head -c 300
 ```
 
 В ответе должно быть `"persistent":true`. Если `false` — правки лежат в
@@ -257,25 +259,25 @@ curl -s http://127.0.0.1:8087/worldmenu/api/content | head -c 300
 («Хранилище: …») и красное предупреждение.
 
 > ⚠️ Данные пропадут, если удалить том: `docker compose down -v`,
-> `docker volume rm worldmenu-data` или запуск под другим именем проекта.
+> `docker volume rm schoolmenu-data` или запуск под другим именем проекта.
 > Для надёжности подключите PostgreSQL и периодически делайте
 > **«Экспорт JSON»** в админке.
 
 Проверка, что контейнер жив и отдаёт приложение:
 
 ```bash
-curl -I http://127.0.0.1:8087/worldmenu/
-curl http://127.0.0.1:8087/worldmenu/api/content
+curl -I http://127.0.0.1:8088/schoolmenu/
+curl http://127.0.0.1:8088/schoolmenu/api/content
 ```
 
 Что делает сервер:
 
-- `GET /worldmenu/api/content` — отдаёт опубликованные `content` и `links` всем клиентам;
-- `PUT /worldmenu/api/content` — принимает правки админки; пароль проверяется на сервере
+- `GET /schoolmenu/api/content` — отдаёт опубликованные `content` и `links` всем клиентам;
+- `PUT /schoolmenu/api/content` — принимает правки админки; пароль проверяется на сервере
   по PBKDF2-хешу из [`admin-password.json`](admin-password.json);
-- `/worldmenu` → редирект на `/worldmenu/`;
-- SPA-фолбэк: любой «страничный» путь внутри `/worldmenu/` отдаёт `index.html`;
-- `/worldmenu/assets/*` кешируется на год (`immutable`), `index.html` — без кеша;
+- `/schoolmenu` → редирект на `/schoolmenu/`;
+- SPA-фолбэк: любой «страничный» путь внутри `/schoolmenu/` отдаёт `index.html`;
+- `/schoolmenu/assets/*` кешируется на год (`immutable`), `index.html` — без кеша;
 - `/healthz` — эндпоинт для healthcheck контейнера.
 
 ### Хранение в PostgreSQL
@@ -284,7 +286,7 @@ curl http://127.0.0.1:8087/worldmenu/api/content
 PostgreSQL. Режим включается переменной `DATABASE_URL`:
 
 ```dotenv
-DATABASE_URL=postgresql://postgres:password@localhost:5432/vidget
+DATABASE_URL=postgresql://postgres:password@localhost:5432/schoolmenu
 ```
 
 Внутри контейнера адрес `localhost` указывает на сам контейнер, а не на хост
@@ -297,7 +299,7 @@ DATABASE_URL=postgresql://postgres:password@localhost:5432/vidget
 
 ```dotenv
 # .env рядом с docker-compose.yml (см. .env.example)
-DATABASE_URL=postgresql://postgres:password@host.docker.internal:5432/vidget
+DATABASE_URL=postgresql://postgres:password@host.docker.internal:5432/schoolmenu
 ```
 
 Запуск:
@@ -310,7 +312,7 @@ copy .env.example .env
 docker compose up -d --build
 
 # 3. проверить, что сервер увидел базу (в логах будет «хранилище: PostgreSQL»)
-docker compose logs --tail=30 worldmenu
+docker compose logs --tail=30 schoolmenu
 ```
 
 Как это работает:
@@ -346,7 +348,7 @@ docker compose logs --tail=30 worldmenu
 Порядок — от самого быстрого к самому надёжному.
 
 1. **Тот же браузер, где редактировали.** Правки всегда дублируются в
-   `localStorage` (`worldmenu:content:v1` и `worldmenu:links:v1`), даже если
+   `localStorage` (`schoolmenu:content:v1` и `schoolmenu:links:v1`), даже если
    публикация на сервер не удалась. Откройте админку в этом браузере: если
    сервер пуст, черновик опубликуется автоматически. Если нет — сначала
    нажмите **«Экспорт JSON»** (получите копию), затем **«Сохранить»**.
@@ -356,11 +358,11 @@ docker compose logs --tail=30 worldmenu
    подключился. Проверьте:
 
    ```bash
-   sudo -u postgres psql -d vidget \
+   sudo -u postgres psql -d schoolmenu \
      -c "select updated_at, length(content::text) as bytes from app_content;"
    ```
 
-   Если строка есть, смотрите логи: `sudo docker logs vidget-container | head -40`.
+   Если строка есть, смотрите логи: `sudo docker logs schoolmenu-container | head -40`.
    Сообщение `DATABASE_URL задан, но PostgreSQL недоступен` означает, что база
    не поднялась или неверна строка подключения.
 3. **Анонимные тома Docker (`docker run` без `-v`).** Каждый перезапуск
@@ -377,8 +379,8 @@ docker compose logs --tail=30 worldmenu
    в `/app/data/backups`:
 
    ```bash
-   sudo docker exec vidget-container ls -lt /app/data/backups | head
-   sudo docker cp vidget-container:/app/data/backups/content-2026-11-29T19-00-00-000Z.json ./restore.json
+   sudo docker exec schoolmenu-container ls -lt /app/data/backups | head
+   sudo docker cp schoolmenu-container:/app/data/backups/content-2026-11-29T19-00-00-000Z.json ./restore.json
    ```
 
    Затем в админке — **«Импорт JSON»** → выбрать `restore.json` → **«Сохранить»**.
@@ -394,18 +396,18 @@ docker compose logs --tail=30 worldmenu
 
 Наружу сайт отдаёт системный nginx (`/etc/nginx/sites-enabled/<имя-сайта>` на Debian/Ubuntu
 или `/etc/nginx/conf.d/<имя-сайта>.conf` на RHEL/CentOS). Он принимает HTTPS и проксирует
-`https://quidditch.aurorhq.ru/worldmenu/` в контейнер на `http://127.0.0.1:8087/worldmenu/`.
+`https://quidditch.aurorhq.ru/schoolmenu/` в контейнер на `http://127.0.0.1:8088/schoolmenu/`.
 
 Готовый блок для вставки **внутрь существующего `server { ... }`** этого сайта —
 в [`deploy/server-nginx.conf`](deploy/server-nginx.conf):
 
 ```nginx
-location = /worldmenu {
-    return 301 /worldmenu/;
+location = /schoolmenu {
+    return 301 /schoolmenu/;
 }
 
-location /worldmenu/ {
-    proxy_pass http://127.0.0.1:8087;   # без слэша в конце!
+location /schoolmenu/ {
+    proxy_pass http://127.0.0.1:8088;   # без слэша в конце!
     proxy_http_version 1.1;
     proxy_set_header Host              $host;
     proxy_set_header X-Real-IP         $remote_addr;
@@ -417,21 +419,21 @@ location /worldmenu/ {
 
 Важные моменты:
 
-- `proxy_pass` указан **без завершающего слэша** — префикс `/worldmenu/` не срезается,
+- `proxy_pass` указан **без завершающего слэша** — префикс `/schoolmenu/` не срезается,
   потому что сборка Vite сделана под этот подпуть. Со слэшем получите 404 на ассетах.
-- Нужен именно `proxy_pass`, а не `return 302 http://localhost:8087/...`: редирект отправит
+- Нужен именно `proxy_pass`, а не `return 302 http://localhost:8088/...`: редирект отправит
   браузер пользователя на **его собственный** localhost, и сайт откроется только на самом сервере.
 - Применение: `sudo nginx -t && sudo systemctl reload nginx`.
 - Какой файл реально работает: `sudo nginx -T | less`.
 
 VK требует HTTPS, поэтому итоговая ссылка для мини-приложения —
-`https://quidditch.aurorhq.ru/worldmenu/`.
+`https://quidditch.aurorhq.ru/schoolmenu/`.
 
 ## Структура проекта
 
 ```
 server/
-  index.mjs             # статика + API содержимого (GET/PUT /worldmenu/api/content)
+  index.mjs             # статика + API содержимого (GET/PUT /schoolmenu/api/content)
 admin-password.json     # соль и PBKDF2-хеш пароля (общие для клиента и сервера)
 src/
   main.tsx              # провайдеры VKUI, тема, инициализация vk-bridge, синхронизация контента
@@ -477,20 +479,7 @@ scripts/
 }
 ```
 
-Плитка, открывающая приложение VK:
-
-```ts
-{
-  kind: 'app',
-  id: 'stick',
-  title: 'Получить палочку',
-  image: servicesImage,
-  accent: '#FF9A3D',
-  appId: 54660044,                       // id из ссылки vk.ru/app<id>
-  url: 'https://vk.ru/app54660044',      // запасная ссылка вне VK
-}
-```
-
+Все разделы меню создаются как `kind: 'modal'` и редактируются в админке.
 Доступные блоки контента:
 
 | Тип | Описание |
@@ -501,17 +490,23 @@ scripts/
 | `list` | Маркированный список (`items: string[]`) |
 | `facts` | Сетка мини-карточек «значение + подпись» |
 | `contacts` | Список контактов со ссылками (`href` необязателен) |
+| `sections` | Разделы и подразделы со скрывающимися списками |
+| `html` | Текст с форматированием из визуального редактора |
 
-Чтобы добавить раздел — добавьте объект в `MENU_ITEMS`, плитка появится автоматически. Для плитки-окна окно создастся само, для плитки-ссылки достаточно `kind: 'app'`.
+Чтобы добавить раздел — добавьте объект в `MENU_ITEMS`, плитка и окно появятся
+автоматически. Не забудьте добавить его id в `EDITABLE_MODAL_IDS`
+в [`src/data/contentStore.ts`](src/data/contentStore.ts), чтобы он появился
+в админке.
 
 Картинки лежат в `src/assets/`. Замените файл или укажите внешний URL строкой.
 
 ## Визуальный редактор содержимого
 
-Открывается по адресу **`/worldmenu/admin/content/edit`** (локально —
-`http://localhost:5173/worldmenu/admin/content/edit`). Сначала нужно ввести
-пароль администратора, затем открывается редактор окон **«Информация»**,
-**«Администрация»** и **«Придира»**.
+Открывается по адресу **`/schoolmenu/admin/content/edit`** (локально —
+`http://localhost:5173/schoolmenu/admin/content/edit`). Сначала нужно ввести
+пароль администратора, затем открывается редактор всех пяти страниц:
+**«Информация»**, **«Распределение»**, **«Получить палочку»**,
+**«Администрация»** и **«Придира»**, а также вкладка **«Настройки рейтинга»**.
 
 Внутри ВКонтакте иконка-шестерёнка в шапке меню показывается только
 руководству сообщества — роли `admin`, `editor` и `moder` из параметра запуска
@@ -523,8 +518,8 @@ scripts/
 Что умеет редактор:
 
 - менять заголовок окна и подпись кнопки закрытия;
-- на вкладке «Ссылки плиток» менять ссылку «Распределения» и `app_id`/ссылку
-  «Получить палочку» (они же используются при сборке виджета сообщества);
+- редактировать каждую страницу визуально (как в текстовом процессоре) или
+  структурными блоками;
 - добавлять, удалять, дублировать и менять порядок блоков;
 - редактировать текст, жирность, курсив, подчёркивание и цвет отдельных частей
   строки, вставлять гиперссылки;
@@ -533,9 +528,9 @@ scripts/
   скругление для каждого блока;
 - прикреплять файлы (PDF, документы и т. п.) — они сохраняются как data URL и
   скачиваются по клику;
-- для «Придиры» — строить вложенный список: раздел → подраздел → таблица из
-  двух колонок (два изображения в ряд и текст под ними); строк в таблице можно
-  добавлять сколько угодно, а также дублировать и менять их порядок;
+- на любой странице — строить вложенный список: раздел → подраздел → таблица
+  из двух колонок (два изображения в ряд и текст под ними); строк в таблице
+  можно добавлять сколько угодно, а также дублировать и менять их порядок;
 - видеть живой предпросмотр справа от редактора;
 - сохранять правки, сбрасывать их, экспортировать и импортировать JSON.
 
@@ -562,7 +557,7 @@ node -e "const c=require('crypto');const pw=process.env.ADMIN_PASSWORD;const sal
 ### Где сохраняются правки
 
 При нажатии **«Сохранить»** содержимое публикуется на сервер
-(`PUT /worldmenu/api/content`), поэтому изменения приходят во все клиенты —
+(`PUT /schoolmenu/api/content`), поэтому изменения приходят во все клиенты —
 в браузер и в приложение ВК — без переустановки и без ручного импорта.
 Пароль администратора проверяется и на сервере, так что сохранить правки
 посторонний не сможет.
@@ -583,11 +578,8 @@ node -e "const c=require('crypto');const pw=process.env.ADMIN_PASSWORD;const sal
   правки, сохранённые ранее в этом браузере, публикуются автоматически.
 - Экспорт/импорт JSON остаётся для резервных копий и переноса вручную.
 
-Кнопка **«Сбросить»** возвращает содержимое и ссылки, описанные в
+Кнопка **«Сбросить»** возвращает содержимое, описанное в
 [`src/data/menu.ts`](src/data/menu.ts), и публикует сброс на сервер.
-
-Ссылки плиток применяются сразу к плиткам меню. В виджете сообщества они
-обновятся после нажатия **«Виджет»**: VK хранит код виджета до следующего обновления.
 
 ## Подключение к VK
 

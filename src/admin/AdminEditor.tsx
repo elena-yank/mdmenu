@@ -13,14 +13,12 @@ import type {
   ModalContent,
 } from '../data/contentStore';
 import {
-  EDITABLE_TILE_IDS,
-  TILE_LABELS,
   normalizeLinks,
   resetLinks,
   saveLinks,
   useTileLinks,
 } from '../data/linkStore';
-import type { EditableTileId, TileLink, TileLinksMap } from '../data/linkStore';
+import type { TileLinksMap } from '../data/linkStore';
 import {
   detectStorage,
   ensurePublished,
@@ -37,16 +35,13 @@ import { RichTextEditor } from './RichTextEditor';
 import { RatingEditor } from './RatingEditor';
 import { Field, TextInput } from './AdminFields';
 
-type EditorTab = EditableModalId | 'links' | 'rating';
+type EditorTab = EditableModalId | 'rating';
 type Status = { kind: 'ok' | 'error'; text: string };
 
-const TABS: EditorTab[] = [...EDITABLE_MODAL_IDS, 'links', 'rating'];
+const TABS: EditorTab[] = [...EDITABLE_MODAL_IDS, 'rating'];
 
 const TAB_LABELS: Record<EditorTab, string> = {
-  info: MODAL_LABELS.info,
-  administration: MODAL_LABELS.administration,
-  pridira: MODAL_LABELS.pridira,
-  links: 'Ссылки плиток',
+  ...MODAL_LABELS,
   rating: 'Настройки рейтинга',
 };
 
@@ -70,9 +65,10 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
   // Куда сервер реально пишет правки: PostgreSQL / именованный том / опасный
   // файл без тома. Показываем администратору, чтобы потери не повторялись.
   const [storage, setStorage] = useState<StorageInfo | null>(getStorageInfo());
-  // Для страницы «Информация» по умолчанию открыт визуальный редактор,
-  // как в текстовом процессоре; можно переключиться на структурные блоки.
-  const [infoMode, setInfoMode] = useState<'visual' | 'blocks'>('visual');
+  // Для каждой страницы по умолчанию открыт визуальный редактор, как в
+  // текстовом процессоре; можно переключиться на структурные блоки
+  // (там же создаются разделы и подразделы со скрывающимися списками).
+  const [contentMode, setContentMode] = useState<'visual' | 'blocks'>('visual');
 
   // Сервер прислал новую версию (например, правки с другого устройства),
   // а несохранённых изменений нет — подхватываем её в черновик.
@@ -123,15 +119,13 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [dirty]);
 
-  const activeModalId =
-    activeTab === 'links' || activeTab === 'rating' ? null : activeTab;
+  const activeModalId = activeTab === 'rating' ? null : activeTab;
   const active: ModalContent | null = activeModalId
     ? draft[activeModalId]
     : null;
-  const isInfoTab = activeModalId === 'info';
   // Если содержимое уже сохранено как единый HTML — берём его как есть,
   // иначе конвертируем структурные блоки, чтобы показать их в редакторе.
-  const infoHtml = active
+  const activeHtml = active
     ? active.blocks.length === 1 && active.blocks[0].type === 'html'
       ? active.blocks[0].html
       : blocksToHtml(active.blocks)
@@ -150,14 +144,6 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
 
   const updateMeta = (patch: Partial<ModalContent>) =>
     updateActive((content) => ({ ...content, ...patch }));
-
-  const updateLink = (id: EditableTileId, patch: Partial<TileLink>) => {
-    setLinkDraft((current) => ({
-      ...current,
-      [id]: { ...current[id], ...patch },
-    }));
-    setDirty(true);
-  };
 
   const handleSave = async () => {
     if (saving) {
@@ -225,7 +211,7 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'worldmenu-content.json';
+    link.download = 'schoolmenu-content.json';
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -293,7 +279,7 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
       return (
         'Данные сохраняются в файл без постоянного тома: после пересоздания ' +
         'контейнера правки пропадут. Запустите контейнер с ' +
-        '-v vidget-data:/app/data.'
+        '-v schoolmenu-data:/app/data.'
       );
     }
     return null;
@@ -439,119 +425,61 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
               <section className="admin-panel">
                 <div className="admin-panel__head">
                   <h2 className="admin-panel__title">Содержимое</h2>
-                  {isInfoTab ? (
-                    <div className="admin-mode-switch">
-                      <button
-                        type="button"
-                        className={
-                          infoMode === 'visual'
-                            ? 'admin-mode-switch__btn admin-mode-switch__btn--active'
-                            : 'admin-mode-switch__btn'
-                        }
-                        onClick={() => setInfoMode('visual')}
-                      >
-                        Визуальный редактор
-                      </button>
-                      <button
-                        type="button"
-                        className={
-                          infoMode === 'blocks'
-                            ? 'admin-mode-switch__btn admin-mode-switch__btn--active'
-                            : 'admin-mode-switch__btn'
-                        }
-                        onClick={() => setInfoMode('blocks')}
-                      >
-                        Блоки
-                      </button>
-                    </div>
-                  ) : null}
+                  <div className="admin-mode-switch">
+                    <button
+                      type="button"
+                      className={
+                        contentMode === 'visual'
+                          ? 'admin-mode-switch__btn admin-mode-switch__btn--active'
+                          : 'admin-mode-switch__btn'
+                      }
+                      onClick={() => setContentMode('visual')}
+                    >
+                      Визуальный редактор
+                    </button>
+                    <button
+                      type="button"
+                      className={
+                        contentMode === 'blocks'
+                          ? 'admin-mode-switch__btn admin-mode-switch__btn--active'
+                          : 'admin-mode-switch__btn'
+                      }
+                      onClick={() => setContentMode('blocks')}
+                    >
+                      Блоки и разделы
+                    </button>
+                  </div>
                 </div>
 
-                {isInfoTab && infoMode === 'visual' ? (
+                {contentMode === 'visual' ? (
+                  <RichTextEditor
+                    value={activeHtml}
+                    onChange={(html) =>
+                      updateActive((content) => ({
+                        ...content,
+                        blocks: [{ type: 'html', html }],
+                      }))
+                    }
+                    placeholder={`Текст страницы «${active.modalTitle}»…`}
+                  />
+                ) : (
                   <>
-                    <RichTextEditor
-                      value={infoHtml}
-                      onChange={(html) =>
-                        updateActive((content) => ({
-                          ...content,
-                          blocks: [{ type: 'html', html }],
-                        }))
+                    <p className="admin-hint">
+                      Блок «Разделы (вложенный список)» создаёт разделы и
+                      подразделы: на странице они показываются скрывающимися
+                      списками, которые раскрываются по клику.
+                    </p>
+                    <BlockEditor
+                      blocks={active.blocks}
+                      onChange={(blocks) =>
+                        updateActive((content) => ({ ...content, blocks }))
                       }
-                      placeholder="Текст страницы «Информация»…"
                     />
                   </>
-                ) : (
-                  <BlockEditor
-                    blocks={active.blocks}
-                    onChange={(blocks) =>
-                      updateActive((content) => ({ ...content, blocks }))
-                    }
-                  />
                 )}
               </section>
             </>
-          ) : (
-            <section className="admin-panel">
-              <h2 className="admin-panel__title">Ссылки плиток</h2>
-              <p className="admin-hint">
-                Ссылки применяются к плиткам меню сразу после сохранения. В
-                виджете сообщества они обновятся после нажатия «Виджет» в шапке
-                меню — VK хранит код виджета до следующего обновления.
-              </p>
-              <div className="admin-panel__grid">
-                <Field label="«Распределение» — ссылка">
-                  <TextInput
-                    type="url"
-                    value={linkDraft.distribution.url}
-                    onChange={(url) => updateLink('distribution', { url })}
-                    placeholder="https://vk.ru/topic..."
-                  />
-                </Field>
-                <Field label="«Получить палочку» — id приложения">
-                  <TextInput
-                    type="number"
-                    value={
-                      linkDraft.stick.appId !== undefined
-                        ? String(linkDraft.stick.appId)
-                        : ''
-                    }
-                    onChange={(value) =>
-                      updateLink('stick', {
-                        appId: value ? Number(value) : undefined,
-                      })
-                    }
-                    placeholder="54660044"
-                  />
-                </Field>
-                <Field label="«Получить палочку» — запасная ссылка">
-                  <TextInput
-                    type="url"
-                    value={linkDraft.stick.url}
-                    onChange={(url) => updateLink('stick', { url })}
-                    placeholder="https://vk.ru/app..."
-                  />
-                </Field>
-              </div>
-
-              <div className="admin-links-preview">
-                {EDITABLE_TILE_IDS.map((id) => (
-                  <div key={id} className="admin-link-card">
-                    <span className="admin-link-card__title">
-                      {TILE_LABELS[id]}
-                    </span>
-                    <span className="admin-link-card__url">
-                      {linkDraft[id].url || '—'}
-                    </span>
-                    {linkDraft[id].appId !== undefined ? (
-                      <span className="admin-link-card__meta">
-                        app_id: {linkDraft[id].appId}
-                      </span>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+          ) : null}
         </main>
 
         {showPreviewPanel && active ? (
