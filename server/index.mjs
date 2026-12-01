@@ -1634,6 +1634,72 @@ const handleRatingApi = async (req, res) => {
   }
 };
 
+/**
+ * Публикация снимка рейтинга, рассчитанного в браузере администратора.
+ *
+ * Зачем: ключ сообщества VK не пускает к `wall.get` (ошибка 27), а
+ * пользовательский токен есть только в браузере администратора внутри ВК.
+ * Клиент считает рейтинг сам и присылает готовый результат — сервер только
+ * сохраняет его, не обращаясь к VK.
+ */
+const handleRatingSnapshotApi = async (req, res) => {
+  if (req.method !== 'POST' && req.method !== 'PUT') {
+    res.setHeader('Allow', 'POST, PUT, OPTIONS');
+    sendJson(res, 405, { error: 'Метод не поддерживается.' });
+    return;
+  }
+
+  if (!verifyPassword(getAuthPassword(req))) {
+    sendJson(res, 401, { error: 'Неверный пароль администратора.' });
+    return;
+  }
+
+  let parsed;
+  try {
+    const raw = await readRequestBody(req, MAX_BODY_BYTES);
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch (error) {
+    if (error?.code === 'TOO_LARGE') {
+      sendJson(res, 413, { error: 'Слишком большой запрос.' });
+      return;
+    }
+    sendJson(res, 400, { error: 'Тело запроса — не JSON.' });
+    return;
+  }
+
+  const snapshot = parsed?.snapshot;
+  if (
+    !snapshot ||
+    typeof snapshot !== 'object' ||
+    !Array.isArray(snapshot.participants)
+  ) {
+    sendJson(res, 400, {
+      error: 'Ожидается снимок рейтинга с массивом participants.',
+    });
+    return;
+  }
+  if (!Object.prototype.hasOwnProperty.call(RATING_PERIOD_LABELS, snapshot.period)) {
+    sendJson(res, 400, { error: 'Неизвестный период рейтинга.' });
+    return;
+  }
+  if (snapshot.participants.length > 5000) {
+    sendJson(res, 400, { error: 'Слишком много участников в снимке.' });
+    return;
+  }
+
+  try {
+    const weights = normalizeWeights(parsed.weights);
+    const saved = await saveRatingState({
+      weights,
+      snapshot: { ...snapshot, updatedAt: new Date().toISOString() },
+    });
+    sendJson(res, 200, { ...saved, ...getStorageInfo() });
+  } catch (error) {
+    console.error('[server] рейтинг (снимок из браузера):', error);
+    sendJson(res, 500, { error: 'Не удалось сохранить рейтинг.' });
+  }
+};
+
 /** API токена для чтения статистики: доступен только администратору. */
 const handleRatingTokenApi = async (req, res) => {
   if (!verifyPassword(getAuthPassword(req))) {
@@ -2071,6 +2137,11 @@ const server = createServer(async (req, res) => {
 
     if (pathname === `${BASE_PATH}/api/rating/check`) {
       await handleRatingCheckApi(req, res);
+      return;
+    }
+
+    if (pathname === `${BASE_PATH}/api/rating/snapshot`) {
+      await handleRatingSnapshotApi(req, res);
       return;
     }
 

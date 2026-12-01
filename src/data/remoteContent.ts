@@ -16,6 +16,7 @@ import { applyRating } from './ratingStore';
 import type {
   RatingDateRange,
   RatingPeriod,
+  RatingSnapshot,
   RatingWeights,
 } from './ratingStore';
 
@@ -23,6 +24,8 @@ import type {
 const API_URL = `${import.meta.env.BASE_URL}api/content`;
 /** Эндпоинт настроек и обновления рейтинга. */
 const RATING_URL = `${import.meta.env.BASE_URL}api/rating`;
+/** Эндпоинт публикации снимка, рассчитанного в браузере. */
+const RATING_SNAPSHOT_URL = `${import.meta.env.BASE_URL}api/rating/snapshot`;
 /** Эндпоинт токена доступа к статистике (только для админки). */
 const RATING_TOKEN_URL = `${import.meta.env.BASE_URL}api/rating/token`;
 /** Эндпоинт id сообщества для рейтинга (только для админки). */
@@ -354,6 +357,57 @@ export const refreshRating = (
     },
     password,
   );
+
+/**
+ * Публикует снимок, рассчитанный в браузере администратора.
+ *
+ * Нужен, когда сервер не может читать стену (например, сохранён ключ
+ * сообщества): приложение считает рейтинг пользовательским токеном ВК
+ * и отдаёт серверу уже готовый результат.
+ */
+export const publishRatingSnapshot = async (
+  snapshot: RatingSnapshot,
+  weights: RatingWeights,
+  password: string,
+): Promise<RatingActionResult> => {
+  let response: Response;
+
+  try {
+    response = await fetch(RATING_SNAPSHOT_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Password': password,
+      },
+      body: JSON.stringify({ snapshot, weights }),
+    });
+  } catch {
+    return {
+      ok: false,
+      offline: true,
+      error:
+        'Сервер недоступен — рейтинг рассчитан, но опубликовать его не удалось.',
+    };
+  }
+
+  const data = (await response
+    .json()
+    .catch(() => null)) as SnapshotPayload | null;
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      error:
+        data?.error ?? `Не удалось опубликовать рейтинг (код ${response.status}).`,
+    };
+  }
+
+  if (data?.rating && typeof data.rating === 'object') {
+    applyRating(data.rating);
+  }
+
+  return { ok: true };
+};
 
 /** Откуда сервер берёт токен для чтения статистики. */
 export type RatingTokenSource = 'env' | 'file' | null;

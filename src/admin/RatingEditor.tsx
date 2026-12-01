@@ -5,11 +5,13 @@ import {
   useRating,
 } from '../data/ratingStore';
 import type { RatingPeriod, RatingWeights } from '../data/ratingStore';
+import { computeRatingInBrowser } from '../data/ratingCompute';
 import {
   checkRatingAccess,
   clearRatingToken,
   getRatingConfig,
   getRatingTokenStatus,
+  publishRatingSnapshot,
   refreshRating,
   saveRatingGroupId,
   saveRatingSettings,
@@ -34,6 +36,15 @@ const TOKEN_KIND_LABELS: Record<NonNullable<RatingTokenKind>, string> = {
   'no-access': 'нет доступа к стене сообщества',
   unknown: 'не удалось определить',
 };
+
+/**
+ * Похоже ли сообщение сервера на проблему с доступом к стене
+ * (ключ сообщества, ошибка 27). Тогда рейтинг считаем в браузере.
+ */
+const isTokenAccessError = (message: string): boolean =>
+  /wall\.get|group auth|ключ сообщества|community token|ошибка 27|не подходит для чтения стены/i.test(
+    message,
+  );
 
 type WeightsDraft = Record<keyof RatingWeights, string>;
 
@@ -314,6 +325,92 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
     );
   };
 
+  /**
+   * Считает рейтинг прямо в браузере пользовательским токеном ВК.
+   *
+   * Это резервный путь для случая, когда на сервере сохранён ключ сообщества:
+   * VK запрещает ему читать стену (ошибка 27). Токен живёт только в памяти
+   * страницы, результат публикуется готовым снимком.
+   */
+  const refreshInBrowser = async (): Promise<boolean> => {
+    const launch = await getLaunchParams();
+    const draftId = Number(groupIdDraft.replace(/\D+/g, ''));
+    const groupId =
+      launch.groupId ??
+      (Number.isInteger(draftId) && draftId > 0 ? draftId : 0);
+
+    if (!groupId) {
+      setStatus({
+        kind: 'error',
+        text:
+          'Не удалось определить ID сообщества. Укажите его в поле выше, ' +
+          'нажмите «Сохранить ID» и повторите.',
+      });
+      return false;
+    }
+
+    const access = await getUserAccessToken('wall');
+    if (!access.ok) {
+      setStatus({
+        kind: 'error',
+        text:
+          `Не удалось получить доступ через ВКонтакте: ${access.message} ` +
+          'Расчёт в браузере работает только внутри приложения ВК. ' +
+          'В обычном браузере задайте сервисный ключ приложения.',
+      });
+      return false;
+    }
+
+    setStatus({
+      kind: 'ok',
+      text: 'Считаю рейтинг через ВКонтакте в этом браузере…',
+    });
+
+    try {
+      const weights = fromDraft(draft);
+      const snapshot = await computeRatingInBrowser({
+        groupId,
+        period,
+        weights,
+        custom:
+          period === 'custom'
+            ? { start: customStart, end: customEnd }
+            : undefined,
+        token: access.token,
+        onProgress: (text) => setStatus({ kind: 'ok', text }),
+      });
+
+      const publishedResult = await publishRatingSnapshot(
+        snapshot,
+        weights,
+        adminPassword,
+      );
+      if (!publishedResult.ok) {
+        setStatus({ kind: 'error', text: publishedResult.error });
+        return false;
+      }
+
+      setDirty(false);
+      setPeriodOpen(false);
+      setStatus({
+        kind: 'ok',
+        text:
+          `Рейтинг рассчитан через ВКонтакте и опубликован ` +
+          `(постов: ${snapshot.totalPosts ?? 0}, ` +
+          `участников: ${snapshot.participants.length}).`,
+      });
+      return true;
+    } catch (error) {
+      setStatus({
+        kind: 'error',
+        text: `Не удалось рассчитать рейтинг в браузере: ${
+          error instanceof Error ? error.message : 'неизвестная ошибка'
+        }`,
+      });
+      return false;
+    }
+  };
+
   const handleRefresh = async () => {
     if (refreshing) {
       return;
@@ -347,9 +444,9 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
         ? { start: customStart, end: customEnd }
         : undefined,
     );
-    setRefreshing(false);
 
     if (result.ok) {
+      setRefreshing(false);
       setDirty(false);
       setPeriodOpen(false);
       setStatus({
@@ -360,6 +457,16 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
       });
       return;
     }
+
+    // Сервер не смог прочитать стену (ключ сообщества) — считаем в браузере
+    // через ВКонтакте: это работает и с сохранённым ключом сообщества.
+    if (isTokenAccessError(result.error)) {
+      await refreshInBrowser();
+      setRefreshing(false);
+      return;
+    }
+
+    setRefreshing(false);
     setStatus({ kind: 'error', text: result.error });
   };
 
@@ -565,7 +672,10 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
         <p className="admin-hint">
           Кнопка пересчитывает рейтинг по активности участников сообщества за
           выбранный период и публикует результат. После подтверждения данные
-          обновятся в меню, на сайте и в приложении ВКонтакте.
+          обновятся в меню, на сайте и в приложении ВКонтакте. Если на сервере
+          сохранён ключ сообщества (VK не пускает его к стене), рейтинг
+          автоматически посчитается прямо в этом браузере через ВКонтакте —
+          токен при этом никуда не сохраняется.
         </p>
 
         <div className="admin-rating-refresh">
@@ -652,8 +762,10 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
               </button>
             </div>
             <p className="admin-hint">
-              Пересчёт может занять до минуты: сервер последовательно читает
-              посты, лайки, комментарии и опросы сообщества через VK API.
+              Пересчёт может занять до минуты: посты, лайки, комментарии и
+              опросы читаются через VK API последовательно. Если стену читает
+              сервер — расчёт идёт на сервере; если серверу мешает ключ
+              сообщества — автоматически в этом браузере через ВКонтакте.
             </p>
           </div>
         ) : null}
