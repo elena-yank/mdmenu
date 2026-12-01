@@ -7,6 +7,7 @@ import { openVkLink } from '../vkBridge';
 interface RatingRow {
   userId: number;
   name: string;
+  photo?: string | null;
   place: number | null;
   likes: number;
   comments: number;
@@ -40,6 +41,40 @@ const formatRatingTitle = (iso: string): string => {
 
 const profileUrl = (userId: number): string => `https://vk.com/id${userId}`;
 
+/**
+ * Кружок с аватаркой участника.
+ *
+ * Если VK не отдал фото (закрытый профиль, удалённая страница), показываем
+ * кружок с первой буквой имени — строка не «съезжает» по высоте.
+ */
+const RatingAvatar = ({
+  name,
+  photo,
+}: {
+  name: string;
+  photo?: string | null;
+}) => {
+  if (photo) {
+    return (
+      <img
+        className="rating__avatar"
+        src={photo}
+        alt=""
+        loading="lazy"
+        referrerPolicy="no-referrer"
+      />
+    );
+  }
+
+  const initial = name.trim().charAt(0).toUpperCase() || '?';
+
+  return (
+    <span className="rating__avatar rating__avatar--empty" aria-hidden="true">
+      {initial}
+    </span>
+  );
+};
+
 /** Имя участника — ссылка на его страницу ВКонтакте. */
 const ProfileLink = ({ userId, name }: { userId: number; name: string }) => {
   const url = profileUrl(userId);
@@ -65,6 +100,7 @@ const ProfileLink = ({ userId, name }: { userId: number; name: string }) => {
 const toRow = (participant: RatingParticipant): RatingRow => ({
   userId: participant.userId,
   name: participant.name,
+  photo: participant.photo ?? null,
   place: participant.place,
   likes: participant.likes,
   comments: participant.comments,
@@ -80,7 +116,10 @@ const RatingRowView = ({
 }) => (
   <tr className={highlight ? 'rating__row rating__row--me' : 'rating__row'}>
     <td className="rating__name">
-      <ProfileLink userId={row.userId} name={row.name} />
+      <div className="rating__user">
+        <RatingAvatar name={row.name} photo={row.photo} />
+        <ProfileLink userId={row.userId} name={row.name} />
+      </div>
     </td>
     <td className="rating__place">{row.place ?? '—'}</td>
     <td className="rating__count">{row.likes}</td>
@@ -121,6 +160,7 @@ export const RatingTable = () => {
     ? {
         userId: user.id,
         name: ownName || 'Вы',
+        photo: own?.photo ?? user.photo_100 ?? null,
         place: own?.place ?? null,
         likes: own?.likes ?? 0,
         comments: own?.comments ?? 0,

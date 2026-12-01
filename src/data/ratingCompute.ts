@@ -13,7 +13,11 @@
  *
  * Алгоритм повторяет серверный (`server/index.mjs`), чтобы цифры совпадали.
  */
-import { getUserAccessToken } from '../vkBridge';
+import {
+  callVkApiFromClient,
+  getUserAccessToken,
+  getVkLanguage,
+} from '../vkBridge';
 import type {
   RatingDateRange,
   RatingParticipant,
@@ -22,15 +26,22 @@ import type {
   RatingWeights,
 } from './ratingStore';
 
-/** Адрес и версия VK API для клиентских вызовов. */
-const VK_API_URL = 'https://api.vk.com/method';
-const VK_API_VERSION = '5.199';
 /** Максимум постов, которые просматриваются за один пересчёт. */
 const MAX_POSTS = 100;
 /** Пауза между вызовами: VK разрешает ~20 запросов/с. */
 const CALL_INTERVAL_MS = 65;
 /** Москва — UTC+3 круглый год. */
 const MOSCOW_OFFSET_MS = 3 * 60 * 60 * 1000;
+/**
+ * Насколько назад смотрим посты ради комментариев.
+ *
+ * Комментарий под старым постом тоже активность за период, поэтому ленту
+ * читаем с запасом: иначе комментарии под постами, опубликованными до начала
+ * периода, в рейтинг не попадали вовсе.
+ */
+const COMMENT_LOOKBACK_SEC = 90 * 24 * 60 * 60;
+/** Сколько веток ответов разбираем у одного поста (защита от лимитов VK). */
+const MAX_THREADS_PER_POST = 50;
 
 const PERIOD_LABELS: Record<RatingPeriod, string> = {
   week: 'за текущую неделю',
@@ -44,6 +55,8 @@ interface VkPoll {
   id: number;
   owner_id?: number;
   created?: number;
+  /** Варианты ответа: `polls.getVoters` требует их идентификаторы. */
+  answers?: { id?: number }[];
 }
 
 interface VkAttachment {
@@ -55,7 +68,17 @@ interface VkPost {
   id: number;
   from_id: number;
   date: number;
+  /** Закреплённый пост VK показывает первым, даже если он старый. */
+  is_pinned?: number;
   attachments?: VkAttachment[];
+}
+
+interface VkComment {
+  id: number;
+  date: number;
+  from_id: number;
+  /** Ветка ответов на комментарий: VK не отдаёт их в общем списке. */
+  thread?: { count?: number };
 }
 
 interface VkListResponse<T> {
@@ -78,7 +101,13 @@ let lastCallAt = 0;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Вызов метода VK API с повтором при лимите запросов (коды 6 и 10). */
+/**
+ * Вызов метода VK API с повтором при лимите запросов (коды 6 и 10).
+ *
+ * Запрос идёт через VK Bridge (`VKWebAppCallAPIMethod`), а не напрямую в
+ * `api.vk.com`: браузер блокирует прямой запрос из мини-приложения (CORS,
+ * `Failed to fetch`). Мост выполняет вызов на стороне клиента ВКонтакте.
+ */
 const callVk = async <T>(
   token: string,
   method: string,
@@ -91,35 +120,19 @@ const callVk = async <T>(
   }
   lastCallAt = Date.now();
 
-  const body = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    body.set(key, String(value));
-  }
-  body.set('access_token', token);
-  body.set('v', VK_API_VERSION);
-
-  const response = await fetch(`${VK_API_URL}/${method}`, {
-    method: 'POST',
-    body,
-  });
-  const payload = (await response.json()) as {
-    response?: T;
-    error?: { error_code?: number; error_msg?: string };
-  };
-
-  if (payload.error) {
-    const code = Number(payload.error.error_code) || 0;
+  try {
+    return await callVkApiFromClient<T>(method, params, token);
+  } catch (error) {
+    const code = Number((error as { code?: unknown })?.code) || 0;
     if ((code === 6 || code === 10) && attempt < 3) {
       await wait(600 * (attempt + 1));
       return callVk<T>(token, method, params, attempt + 1);
     }
     throw new VkApiError(
       code,
-      payload.error.error_msg ?? `${method}: ошибка VK API`,
+      error instanceof Error ? error.message : `${method}: ошибка VK API`,
     );
   }
-
-  return payload.response as T;
 };
 
 /** «2026-11-01» → «01.11.2026». */
@@ -194,13 +207,21 @@ export const getPeriodRange = (
   };
 };
 
-/** Посты сообщества, опубликованные не раньше `since`. */
+/**
+ * Посты сообщества, опубликованные не раньше `since - COMMENT_LOOKBACK_SEC`.
+ *
+ * Ленту читаем с запасом по времени: лайки считаем только у постов периода
+ * (у лайка в VK нет даты), а комментарии — у всех прочитанных постов, но
+ * только написанные внутри периода. Иначе комментарии под постами,
+ * опубликованными до начала периода, в рейтинг не попадали.
+ */
 const fetchPosts = async (
   token: string,
   groupId: number,
   since: number,
 ): Promise<VkPost[]> => {
   const posts: VkPost[] = [];
+  const lookbackSince = since - COMMENT_LOOKBACK_SEC;
   const count = 100;
   let offset = 0;
   let total = Infinity;
@@ -220,7 +241,12 @@ const fetchPosts = async (
 
     let reachedOlder = false;
     for (const post of items) {
-      if (Number(post.date) < since) {
+      if (Number(post.date) < lookbackSince) {
+        // Закреплённый пост VK ставит первым, даже если он старый:
+        // не считаем его концом ленты.
+        if (Number(post.is_pinned)) {
+          continue;
+        }
         reachedOlder = true;
         continue;
       }
@@ -276,12 +302,23 @@ const fetchPostLikes = async (
   return users;
 };
 
-/** Авторы комментариев под постом, написанных не раньше `since`. */
-const fetchPostComments = async (
+/** Попадает ли комментарий во временные границы периода. */
+const isInPeriod = (date: number, since: number, until: number): boolean =>
+  date >= since && date <= until;
+
+/**
+ * Авторы ответов в ветке комментария.
+ *
+ * `wall.getComments` отдаёт только комментарии верхнего уровня, а ответы
+ * лежат отдельной веткой — без этого вызова их авторы не попадали в рейтинг.
+ */
+const fetchThreadAuthors = async (
   token: string,
   groupId: number,
   postId: number,
+  commentId: number,
   since: number,
+  until: number,
 ): Promise<number[]> => {
   const authors: number[] = [];
   const count = 100;
@@ -289,12 +326,13 @@ const fetchPostComments = async (
   let total = Infinity;
 
   while (offset < total) {
-    const response = await callVk<VkListResponse<{ date: number; from_id: number }>>(
+    const response = await callVk<VkListResponse<VkComment>>(
       token,
       'wall.getComments',
       {
         owner_id: -groupId,
         post_id: postId,
+        comment_id: commentId,
         count,
         offset,
         sort: 'asc',
@@ -304,7 +342,10 @@ const fetchPostComments = async (
     total = Number(response?.count) || 0;
     const items = Array.isArray(response?.items) ? response.items : [];
     for (const comment of items) {
-      if (Number(comment.date) >= since && Number(comment.from_id) > 0) {
+      if (
+        isInPeriod(Number(comment.date), since, until) &&
+        Number(comment.from_id) > 0
+      ) {
         authors.push(Number(comment.from_id));
       }
     }
@@ -320,12 +361,89 @@ const fetchPostComments = async (
   return authors;
 };
 
+/** Авторы комментариев под постом, написанных внутри периода. */
+const fetchPostComments = async (
+  token: string,
+  groupId: number,
+  postId: number,
+  since: number,
+  until: number,
+): Promise<number[]> => {
+  const authors: number[] = [];
+  const threadIds: number[] = [];
+  const count = 100;
+  let offset = 0;
+  let total = Infinity;
+
+  while (offset < total) {
+    const response = await callVk<VkListResponse<VkComment>>(
+      token,
+      'wall.getComments',
+      {
+        owner_id: -groupId,
+        post_id: postId,
+        count,
+        offset,
+        sort: 'asc',
+        need_likes: 0,
+      },
+    );
+    total = Number(response?.count) || 0;
+    const items = Array.isArray(response?.items) ? response.items : [];
+    for (const comment of items) {
+      if (
+        isInPeriod(Number(comment.date), since, until) &&
+        Number(comment.from_id) > 0
+      ) {
+        authors.push(Number(comment.from_id));
+      }
+      const replies = Number(comment.thread?.count) || 0;
+      if (replies > 0 && threadIds.length < MAX_THREADS_PER_POST) {
+        threadIds.push(Number(comment.id));
+      }
+    }
+    if (items.length === 0) {
+      break;
+    }
+    offset += count;
+    if (offset >= total) {
+      break;
+    }
+  }
+
+  for (const commentId of threadIds) {
+    try {
+      authors.push(
+        ...(await fetchThreadAuthors(
+          token,
+          groupId,
+          postId,
+          commentId,
+          since,
+          until,
+        )),
+      );
+    } catch {
+      // Ответы в одной ветке не критичны: остальные комментарии уже учтены.
+    }
+  }
+
+  return authors;
+};
+
 /** Участники опроса, прикреплённого к посту. */
 const fetchPollVoters = async (
   token: string,
   groupId: number,
   poll: VkPoll,
 ): Promise<number[]> => {
+  const answerIds = (Array.isArray(poll.answers) ? poll.answers : [])
+    .map((answer) => Number(answer?.id))
+    .filter((id) => Number.isInteger(id) && id > 0);
+  if (answerIds.length === 0) {
+    throw new Error('у опроса нет вариантов ответа');
+  }
+
   const voters: number[] = [];
   const count = 1000;
   let offset = 0;
@@ -337,6 +455,7 @@ const fetchPollVoters = async (
     >(token, 'polls.getVoters', {
       owner_id: Number(poll.owner_id) || -groupId,
       poll_id: poll.id,
+      answer_ids: answerIds.join(','),
       count,
       offset,
       fields: 'photo_100',
@@ -368,10 +487,16 @@ const fetchPollVoters = async (
   return voters;
 };
 
-/** Имена и аватары участников: users.get пачками по 1000. */
+/**
+ * Имена и аватары участников: users.get пачками по 1000.
+ *
+ * `lang` передаём явно: без него VK отдаёт имена на английском (особенно
+ * с сервисным ключом), и русские имена превращаются в транслит.
+ */
 const fetchUsers = async (
   token: string,
   ids: number[],
+  lang: string,
 ): Promise<Map<number, { name: string; photo: string | null }>> => {
   const result = new Map<number, { name: string; photo: string | null }>();
   const unique = [...new Set(ids)].filter((id) => id > 0);
@@ -383,6 +508,7 @@ const fetchUsers = async (
     >(token, 'users.get', {
       user_ids: chunk.join(','),
       fields: 'photo_100',
+      lang,
     });
 
     for (const user of Array.isArray(response) ? response : []) {
@@ -409,6 +535,8 @@ export interface BrowserRatingOptions {
   custom?: RatingDateRange;
   /** Готовый пользовательский токен (если уже получен). */
   token?: string;
+  /** Язык имён участников (по умолчанию — язык пользователя ВК). */
+  lang?: string;
   /** Текстовый прогресс: «читаю лайки, 3 из 12 постов». */
   onProgress?: (text: string) => void;
 }
@@ -423,6 +551,7 @@ export const computeRatingInBrowser = async ({
   weights,
   custom,
   token: presetToken,
+  lang,
   onProgress,
 }: BrowserRatingOptions): Promise<RatingSnapshot> => {
   let token = presetToken ?? '';
@@ -433,6 +562,8 @@ export const computeRatingInBrowser = async ({
     }
     token = access.token;
   }
+
+  const language = lang ?? (await getVkLanguage());
 
   const { since, until } = getPeriodRange(period, custom);
 
@@ -456,30 +587,46 @@ export const computeRatingInBrowser = async ({
     map.set(userId, (map.get(userId) ?? 0) + amount);
   };
 
+  let periodPosts = 0;
+
   for (let index = 0; index < posts.length; index += 1) {
     const post = posts[index];
     onProgress?.(`Читаю лайки и комментарии: пост ${index + 1} из ${posts.length}…`);
 
-    const authorId = Number(post.from_id);
-    if (authorId > 0) {
-      bump(postsByUser, authorId);
-    }
-
-    try {
-      const likers = await fetchPostLikes(token, groupId, post.id);
-      for (const userId of likers) {
-        bump(likesByUser, Number(userId));
+    const postDate = Number(post.date);
+    // Пост опубликован внутри периода: учитываем автора, лайки и опросы.
+    const postInPeriod = postDate >= since && postDate <= until;
+    if (postInPeriod) {
+      periodPosts += 1;
+      const authorId = Number(post.from_id);
+      if (authorId > 0) {
+        bump(postsByUser, authorId);
       }
-    } catch (error) {
-      warn(
-        `Не удалось получить лайки поста ${post.id}: ${
-          error instanceof Error ? error.message : 'неизвестная ошибка'
-        }`,
-      );
+
+      try {
+        const likers = await fetchPostLikes(token, groupId, post.id);
+        for (const userId of likers) {
+          bump(likesByUser, Number(userId));
+        }
+      } catch (error) {
+        warn(
+          `Не удалось получить лайки поста ${post.id}: ${
+            error instanceof Error ? error.message : 'неизвестная ошибка'
+          }`,
+        );
+      }
     }
 
+    // Комментарии считаем у всех прочитанных постов: важен день написания
+    // комментария, а не день публикации поста.
     try {
-      const authors = await fetchPostComments(token, groupId, post.id, since);
+      const authors = await fetchPostComments(
+        token,
+        groupId,
+        post.id,
+        since,
+        until,
+      );
       for (const userId of authors) {
         bump(commentsByUser, userId);
       }
@@ -491,13 +638,18 @@ export const computeRatingInBrowser = async ({
       );
     }
 
+    if (!postInPeriod) {
+      continue;
+    }
+
     const attachments = Array.isArray(post.attachments) ? post.attachments : [];
     for (const attachment of attachments) {
       const poll = attachment?.type === 'poll' ? attachment.poll : null;
       if (!poll) {
         continue;
       }
-      if (Number(poll.created) && Number(poll.created) < since) {
+      const pollCreated = Number(poll.created);
+      if (pollCreated && (pollCreated < since || pollCreated > until)) {
         continue;
       }
       try {
@@ -526,7 +678,7 @@ export const computeRatingInBrowser = async ({
   if (userIds.size > 0) {
     onProgress?.('Загружаю имена участников…');
     try {
-      profiles = await fetchUsers(token, [...userIds]);
+      profiles = await fetchUsers(token, [...userIds], language);
     } catch (error) {
       warn(
         `Не удалось получить имена участников: ${
@@ -583,6 +735,6 @@ export const computeRatingInBrowser = async ({
     updatedAt: new Date().toISOString(),
     participants,
     warnings,
-    totalPosts: posts.length,
+    totalPosts: periodPosts,
   };
 };

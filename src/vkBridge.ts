@@ -190,6 +190,8 @@ export interface LaunchParams {
   groupRole: string | null;
   /** Источник запуска (vk_ref) */
   ref: string | null;
+  /** Язык интерфейса пользователя ВКонтакте (vk_language), например `ru`. */
+  language: string | null;
 }
 
 const EMPTY_LAUNCH_PARAMS: LaunchParams = {
@@ -197,6 +199,7 @@ const EMPTY_LAUNCH_PARAMS: LaunchParams = {
   groupId: null,
   groupRole: null,
   ref: null,
+  language: null,
 };
 
 const toPositiveInt = (value: unknown): number | null => {
@@ -209,6 +212,7 @@ const readLaunchParams = (params: Record<string, unknown>): LaunchParams => ({
   groupId: toPositiveInt(params.vk_group_id),
   groupRole: typeof params.vk_viewer_group_role === 'string' ? params.vk_viewer_group_role : null,
   ref: typeof params.vk_ref === 'string' ? params.vk_ref : null,
+  language: typeof params.vk_language === 'string' ? params.vk_language : null,
 });
 
 const readLaunchParamsFromUrl = (): LaunchParams => {
@@ -322,6 +326,29 @@ export const getLaunchParams = async (): Promise<LaunchParams> => {
 
   // Вне VK bridge не отвечает на запросы — остаются параметры из адреса.
   return fromUrl;
+};
+
+/**
+ * Язык интерфейса текущего пользователя ВКонтакте.
+ *
+ * Нужен для `users.get`: без явного `lang` VK отдаёт имена на английском
+ * (особенно с сервисным ключом), и в рейтинге русские имена превращаются
+ * в транслит. Берём язык из параметров запуска, затем из браузера.
+ */
+export const getVkLanguage = async (): Promise<string> => {
+  try {
+    const params = await getLaunchParams();
+    if (params.language && /^[a-z]{2}$/.test(params.language)) {
+      return params.language;
+    }
+  } catch {
+    // Нет параметров запуска — определим язык по браузеру.
+  }
+
+  const browserLanguage =
+    typeof navigator !== 'undefined' ? String(navigator.language || '') : '';
+  const base = browserLanguage.split('-')[0].toLowerCase();
+  return /^[a-z]{2}$/.test(base) ? base : 'ru';
 };
 
 export type UserTokenResult =
@@ -439,7 +466,107 @@ export type CommunityWidgetUpdateResult =
 const VK_API_URL = 'https://api.vk.com/method';
 const VK_API_VERSION = '5.199';
 
-/** Вызов метода VK API ключом сообщества. */
+/**
+ * Сколько ждём ответа VK API через мост: чтение стены и лайков бывает долгим.
+ */
+const API_CALL_TIMEOUT_MS = 30000;
+
+/** Ошибка VK API, пришедшая через мост, с кодом для повторов и подсказок. */
+export class VkBridgeApiError extends Error {
+  code: number;
+
+  constructor(code: number, message: string) {
+    super(message);
+    this.name = 'VkBridgeApiError';
+    this.code = code;
+  }
+}
+
+/**
+ * Вызов метода VK API через VK Bridge (`VKWebAppCallAPIMethod`).
+ *
+ * Почему не `fetch` к `api.vk.com`: VK отдаёт заголовок
+ * `Access-Control-Allow-Origin` только для своих доменов (`vk.com`). Для
+ * мини-приложения на своём домене браузер блокирует прямой запрос, и в
+ * консоли появляется `TypeError: Failed to fetch` — именно из-за этого
+ * браузерный расчёт рейтинга не работал. Мост выполняет запрос на стороне
+ * клиента ВКонтакте, поэтому CORS не мешает.
+ *
+ * Работает только внутри ВК: вне клиента моста нет.
+ */
+export const callVkApiFromClient = async <T>(
+  method: string,
+  params: Record<string, string | number>,
+  accessToken: string,
+): Promise<T> => {
+  if (!bridge.isEmbedded()) {
+    throw new Error(
+      'Прямой вызов VK API из браузера заблокирован (CORS). ' +
+        'Откройте админку внутри приложения ВКонтакте или задайте ' +
+        'сервисный ключ приложения на сервере.',
+    );
+  }
+
+  const stringParams: Record<string, string> = {};
+  for (const [key, value] of Object.entries(params)) {
+    stringParams[key] = String(value);
+  }
+  stringParams.access_token = accessToken;
+  stringParams.v = VK_API_VERSION;
+
+  try {
+    const data = await withTimeout(
+      bridge.send('VKWebAppCallAPIMethod', {
+        method,
+        params: stringParams as unknown as Record<'access_token' | 'v', string> &
+          Record<string, string | number>,
+      }),
+      API_CALL_TIMEOUT_MS,
+    );
+
+    const payload = data as {
+      response?: T;
+      error?: { error_code?: number; error_msg?: string };
+    };
+
+    if (payload.error) {
+      throw new VkBridgeApiError(
+        Number(payload.error.error_code) || 0,
+        payload.error.error_msg ?? `${method}: ошибка VK API`,
+      );
+    }
+
+    return payload.response as T;
+  } catch (error) {
+    if (error instanceof VkBridgeApiError || isTimeoutError(error)) {
+      throw error;
+    }
+
+    // VK Bridge отклоняет промис объектом `{ error_data: {...} }`.
+    const data = (
+      error as {
+        error_data?: { error_code?: number; error_msg?: string };
+      }
+    )?.error_data;
+
+    if (data) {
+      throw new VkBridgeApiError(
+        Number(data.error_code) || 0,
+        data.error_msg ?? getErrorReason(error) ?? `${method}: ошибка VK API`,
+      );
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * Вызов метода VK API ключом сообщества напрямую (`fetch`).
+ *
+ * Оставлен для окружений, где CORS не мешает (например, локальная отладка).
+ * В мини-приложении внутри ВК для методов с ключом сообщества используйте
+ * `callVkApiFromClient`.
+ */
 const callVkApi = async <T>(
   method: string,
   params: Record<string, string>,

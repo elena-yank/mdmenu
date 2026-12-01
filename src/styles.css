@@ -1882,6 +1882,11 @@ a.modal-contact__value:hover {
 .rating__table {
   width: 100%;
   border-collapse: collapse;
+  /*
+   * Фиксированная раскладка + проценты в колонках: ширина не «уезжает»
+   * к правому краю, и все столбцы распределены по таблице равномерно.
+   */
+  table-layout: fixed;
   font-size: 14px;
 }
 
@@ -1906,23 +1911,91 @@ a.modal-contact__value:hover {
 }
 
 .rating__name {
-  width: 100%;
-  white-space: normal;
+  width: 36%;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
-.rating__place,
-.rating__count,
-.rating__points {
+/*
+ * Общее правило для `th`/`td` ставит `white-space: nowrap` и по
+ * специфичности перебивает `.rating__name`, поэтому разрешаем перенос
+ * именно ячейке имени отдельным, более точным селектором.
+ */
+.rating__table th.rating__name,
+.rating__table td.rating__name {
+  white-space: normal;
+}
+
+/* Имя и аватарка в одной строке. */
+.rating__user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rating__avatar {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--vkui--color_background_secondary);
+}
+
+.rating__avatar--empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--vkui--color_text_secondary);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/*
+ * Селекторы с `.rating__table` нужны, чтобы перебить `text-align: left`
+ * из общего правила для `th`/`td`: у него выше специфичность, и без этого
+ * числа в колонках прижимались к левому краю.
+ */
+.rating__table th.rating__place,
+.rating__table td.rating__place,
+.rating__table th.rating__count,
+.rating__table td.rating__count,
+.rating__table th.rating__points,
+.rating__table td.rating__points {
   text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ширины числовых колонок: 36% имени + 13% места + 17% + 17% + 17% = 100%. */
+.rating__table th.rating__place,
+.rating__table td.rating__place {
+  width: 13%;
+}
+
+.rating__table th.rating__count,
+.rating__table td.rating__count {
+  width: 17%;
+}
+
+.rating__table th.rating__points,
+.rating__table td.rating__points {
+  width: 17%;
 }
 
 .rating__points {
   font-weight: 700;
 }
 
+/* Своя строка выделяется едва заметно, а не плотным синим фоном. */
 .rating__row--me {
-  background: var(--vkui--color_background_accent_tint);
+  background: rgba(38, 136, 235, 0.06);
+  background: color-mix(
+    in srgb,
+    var(--vkui--color_background_accent, #2688eb) 7%,
+    transparent
+  );
 }
 
 .rating__row--me .rating__name,
@@ -1937,6 +2010,77 @@ a.modal-contact__value:hover {
 
 .rating__link:hover {
   text-decoration: underline;
+}
+
+/* Ссылка должна ужиматься внутри строки с аватаркой, а не распирать её. */
+.rating__user .rating__link {
+  flex: 1;
+  min-width: 0;
+}
+
+/*
+ * Узкие экраны (мобильный клиент ВК, узкий виджет): вписываем все колонки.
+ * Имя переносится максимум на две строки, лишнее обрезается многоточием,
+ * шрифт и отступы уменьшаются.
+ */
+@media (max-width: 560px) {
+  .rating__table {
+    font-size: 11.5px;
+  }
+
+  .rating__table th,
+  .rating__table td {
+    padding: 8px 4px;
+  }
+
+  .rating__table td.rating__name {
+    padding-left: 8px;
+  }
+
+  .rating__table th {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+
+  .rating__name {
+    width: 38%;
+  }
+
+  .rating__table th.rating__place,
+  .rating__table td.rating__place {
+    width: 12%;
+  }
+
+  .rating__table th.rating__count,
+  .rating__table td.rating__count {
+    width: 15%;
+  }
+
+  .rating__table th.rating__points,
+  .rating__table td.rating__points {
+    width: 20%;
+  }
+
+  .rating__user {
+    gap: 6px;
+  }
+
+  .rating__avatar {
+    width: 22px;
+    height: 22px;
+  }
+
+  .rating__avatar--empty {
+    font-size: 11px;
+  }
+
+  .rating__user .rating__link {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.2;
+  }
 }
 
 /* ---------- Настройки рейтинга в админке ---------- */

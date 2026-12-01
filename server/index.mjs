@@ -76,6 +76,19 @@ const VK_RATING_GROUP_ID =
 const VK_API_VERSION = '5.199';
 /** Максимум постов, которые просматриваются за один пересчёт. */
 const MAX_RATING_POSTS = Number(process.env.MAX_RATING_POSTS || 100);
+/**
+ * Насколько назад смотрим посты ради комментариев.
+ *
+ * Комментарий под старым постом — тоже активность за период, поэтому ленту
+ * читаем с запасом: иначе комментарии под постами, опубликованными до начала
+ * периода, в рейтинг не попадали.
+ */
+const RATING_COMMENT_LOOKBACK_SEC = 90 * 24 * 60 * 60;
+/** Сколько веток ответов разбираем у одного поста (защита от лимитов VK). */
+const MAX_RATING_THREADS_PER_POST = 50;
+/** Языки, которые принимает `users.get` (иначе VK вернёт ошибку). */
+const RATING_LANGUAGES = new Set(['ru', 'uk', 'be', 'en', 'es', 'fi', 'de', 'it']);
+const DEFAULT_RATING_LANGUAGE = 'ru';
 
 const DATABASE_URL = process.env.DATABASE_URL || '';
 const DB_CONNECT_ATTEMPTS = Number(process.env.DB_CONNECT_ATTEMPTS || 10);
@@ -1163,42 +1176,62 @@ const vkAccessHint = (error) => {
 };
 
 /**
- * Тип токена по ответу VK: пользовательский, сообщества, сервисный.
- * Нужен, чтобы объяснить администратору, почему токен не читает стену.
+ * Тип токена по его реальным возможностям.
+ *
+ * `wall.get` умеют и сервисный, и пользовательский токен, а ключ сообщества
+ * VK к нему не пускает вовсе. Поэтому «читает стену» ещё не значит «подходит
+ * для рейтинга»: рейтингу нужны `likes.getList` и `wall.getComments`, которые
+ * доступны только пользовательскому и сервисному ключу. Проверяем именно их.
  */
-const detectTokenKind = async () => {
-  // `users.get` без параметров отвечает только пользовательскому токену.
+const detectTokenKind = async (groupId, postId) => {
+  if (!groupId || !postId) {
+    return 'unknown';
+  }
+
+  try {
+    await callVk('likes.getList', {
+      type: 'post',
+      owner_id: -groupId,
+      item_id: postId,
+      count: 1,
+    });
+  } catch (error) {
+    if (error?.code === 27) {
+      return 'community';
+    }
+    if (error?.code === 5) {
+      return 'invalid';
+    }
+    if (error?.code === 15) {
+      return 'no-access';
+    }
+    return 'unknown';
+  }
+
+  // Лайки читаются. Отличить пользовательский токен от сервисного можно
+  // по `users.get` без параметров: он отвечает только пользовательскому.
   try {
     const me = await callVk('users.get', {});
     if (Array.isArray(me) && me.length > 0) {
       return 'user';
     }
   } catch {
-    // не пользовательский токен — проверим стену
+    // сервисный ключ — это нормально
   }
 
-  const groupId = await ensureRatingGroupId();
-  if (groupId) {
-    try {
-      await callVk('wall.get', { owner_id: -groupId, count: 1, filter: 'all' });
-      // Читает стену, но не пользовательский — значит, сервисный ключ.
-      return 'service';
-    } catch (error) {
-      if (error?.code === 27) {
-        return 'community';
-      }
-      if (error?.code === 5) {
-        return 'invalid';
-      }
-    }
-  }
-
-  return 'unknown';
+  return 'service';
 };
 
-/** Посты сообщества, опубликованные не раньше `since`. */
+/**
+ * Посты сообщества, опубликованные не раньше `since - RATING_COMMENT_LOOKBACK_SEC`.
+ *
+ * Лайки считаем только у постов периода (у лайка в VK нет даты), а
+ * комментарии — у всех прочитанных постов, но только написанные внутри
+ * периода. Иначе комментарии под старыми постами терялись.
+ */
 const fetchVkPosts = async (groupId, since) => {
   const posts = [];
+  const lookbackSince = since - RATING_COMMENT_LOOKBACK_SEC;
   const count = 100;
   let offset = 0;
   let total = Infinity;
@@ -1218,7 +1251,12 @@ const fetchVkPosts = async (groupId, since) => {
 
     let reachedOlder = false;
     for (const post of items) {
-      if (Number(post.date) < since) {
+      if (Number(post.date) < lookbackSince) {
+        // Закреплённый пост VK ставит первым, даже если он старый:
+        // не считаем его концом ленты.
+        if (Number(post.is_pinned)) {
+          continue;
+        }
         reachedOlder = true;
         continue;
       }
@@ -1270,9 +1308,64 @@ const fetchPostLikes = async (groupId, postId) => {
   return users;
 };
 
-/** Комментарии под постом, написанные не раньше `since`. */
-const fetchPostComments = async (groupId, postId, since) => {
+/** Попадает ли комментарий во временные границы периода. */
+const isRatingDateInPeriod = (date, since, until) =>
+  date >= since && date <= until;
+
+/**
+ * Авторы ответов в ветке комментария.
+ *
+ * `wall.getComments` отдаёт только комментарии верхнего уровня, ответы лежат
+ * отдельной веткой — без этого вызова их авторы не попадали в рейтинг.
+ */
+const fetchCommentThreadAuthors = async (
+  groupId,
+  postId,
+  commentId,
+  since,
+  until,
+) => {
+  const authors = [];
+  const count = 100;
+  let offset = 0;
+  let total = Infinity;
+
+  while (offset < total) {
+    const response = await callVk('wall.getComments', {
+      owner_id: -groupId,
+      post_id: postId,
+      comment_id: commentId,
+      count,
+      offset,
+      sort: 'asc',
+      need_likes: 0,
+    });
+    total = Number(response?.count) || 0;
+    const items = Array.isArray(response?.items) ? response.items : [];
+    for (const comment of items) {
+      if (
+        isRatingDateInPeriod(Number(comment.date), since, until) &&
+        Number(comment.from_id) > 0
+      ) {
+        authors.push(Number(comment.from_id));
+      }
+    }
+    if (items.length === 0) {
+      break;
+    }
+    offset += count;
+    if (offset >= total) {
+      break;
+    }
+  }
+
+  return authors;
+};
+
+/** Авторы комментариев под постом, написанных внутри периода. */
+const fetchPostComments = async (groupId, postId, since, until) => {
   const comments = [];
+  const threadIds = [];
   const count = 100;
   let offset = 0;
   let total = Infinity;
@@ -1289,8 +1382,15 @@ const fetchPostComments = async (groupId, postId, since) => {
     total = Number(response?.count) || 0;
     const items = Array.isArray(response?.items) ? response.items : [];
     for (const comment of items) {
-      if (Number(comment.date) >= since && Number(comment.from_id) > 0) {
+      if (
+        isRatingDateInPeriod(Number(comment.date), since, until) &&
+        Number(comment.from_id) > 0
+      ) {
         comments.push(Number(comment.from_id));
+      }
+      const replies = Number(comment.thread?.count) || 0;
+      if (replies > 0 && threadIds.length < MAX_RATING_THREADS_PER_POST) {
+        threadIds.push(Number(comment.id));
       }
     }
     if (items.length === 0) {
@@ -1302,11 +1402,36 @@ const fetchPostComments = async (groupId, postId, since) => {
     }
   }
 
+  for (const commentId of threadIds) {
+    try {
+      comments.push(
+        ...(await fetchCommentThreadAuthors(
+          groupId,
+          postId,
+          commentId,
+          since,
+          until,
+        )),
+      );
+    } catch {
+      // Ответы в одной ветке не критичны: остальные комментарии уже учтены.
+    }
+  }
+
   return comments;
 };
 
 /** Участники опроса, прикреплённого к посту. */
 const fetchPollVoters = async (groupId, poll) => {
+  // `answer_ids` — обязательный параметр `polls.getVoters`; без него VK
+  // возвращает ошибку 100. Варианты ответа приходят вместе с постом.
+  const answerIds = (Array.isArray(poll.answers) ? poll.answers : [])
+    .map((answer) => Number(answer?.id))
+    .filter((id) => Number.isInteger(id) && id > 0);
+  if (answerIds.length === 0) {
+    throw new Error('у опроса нет вариантов ответа');
+  }
+
   const voters = [];
   const count = 1000;
   let offset = 0;
@@ -1316,6 +1441,7 @@ const fetchPollVoters = async (groupId, poll) => {
     const response = await callVk('polls.getVoters', {
       owner_id: Number(poll.owner_id) || -groupId,
       poll_id: poll.id,
+      answer_ids: answerIds.join(','),
       count,
       offset,
       fields: 'photo_100',
@@ -1346,8 +1472,13 @@ const fetchPollVoters = async (groupId, poll) => {
   return voters;
 };
 
-/** Имена и аватары участников: users.get пачками по 1000. */
-const fetchVkUsers = async (ids) => {
+/**
+ * Имена и аватары участников: users.get пачками по 1000.
+ *
+ * `lang` передаём явно: без него VK отдаёт имена на английском (особенно
+ * с сервисным ключом), и русские имена превращаются в транслит.
+ */
+const fetchVkUsers = async (ids, lang) => {
   const result = new Map();
   const unique = [...new Set(ids)].filter((id) => id > 0);
 
@@ -1356,6 +1487,7 @@ const fetchVkUsers = async (ids) => {
     const response = await callVk('users.get', {
       user_ids: chunk.join(','),
       fields: 'photo_100',
+      lang,
     });
     for (const user of Array.isArray(response) ? response : []) {
       const name = [user.first_name, user.last_name]
@@ -1372,8 +1504,17 @@ const fetchVkUsers = async (ids) => {
   return result;
 };
 
-/** Считает рейтинг участников сообщества за указанный период. */
-const computeRating = async (period, weights, custom) => {
+/**
+ * Считает рейтинг участников сообщества за указанный период.
+ *
+ * `lang` — язык имён в `users.get`: без него VK отдаёт транслит.
+ */
+const computeRating = async (
+  period,
+  weights,
+  custom,
+  lang = DEFAULT_RATING_LANGUAGE,
+) => {
   const token = await ensureRatingToken();
   if (!token) {
     const error = new Error(
@@ -1428,28 +1569,47 @@ const computeRating = async (period, weights, custom) => {
     map.set(userId, (map.get(userId) ?? 0) + amount);
   };
 
+  let periodPosts = 0;
+
   for (const post of posts) {
-    const authorId = Number(post.from_id);
-    if (authorId > 0) {
-      bump(postsByUser, authorId);
-    }
-
-    try {
-      const likers = await fetchPostLikes(groupId, post.id);
-      for (const userId of likers) {
-        bump(likesByUser, Number(userId));
+    const postDate = Number(post.date);
+    // Пост опубликован внутри периода: учитываем автора, лайки и опросы.
+    const postInPeriod = postDate >= since && postDate <= until;
+    if (postInPeriod) {
+      periodPosts += 1;
+      const authorId = Number(post.from_id);
+      if (authorId > 0) {
+        bump(postsByUser, authorId);
       }
-    } catch (error) {
-      warn(`Не удалось получить лайки поста ${post.id}: ${error.message}`);
+
+      try {
+        const likers = await fetchPostLikes(groupId, post.id);
+        for (const userId of likers) {
+          bump(likesByUser, Number(userId));
+        }
+      } catch (error) {
+        warn(`Не удалось получить лайки поста ${post.id}: ${error.message}`);
+      }
     }
 
+    // Комментарии считаем у всех прочитанных постов: важен день написания
+    // комментария, а не день публикации поста.
     try {
-      const commenters = await fetchPostComments(groupId, post.id, since);
+      const commenters = await fetchPostComments(
+        groupId,
+        post.id,
+        since,
+        until,
+      );
       for (const userId of commenters) {
         bump(commentsByUser, userId);
       }
     } catch (error) {
       warn(`Не удалось получить комментарии поста ${post.id}: ${error.message}`);
+    }
+
+    if (!postInPeriod) {
+      continue;
     }
 
     const attachments = Array.isArray(post.attachments) ? post.attachments : [];
@@ -1458,7 +1618,8 @@ const computeRating = async (period, weights, custom) => {
       if (!poll) {
         continue;
       }
-      if (Number(poll.created) && Number(poll.created) < since) {
+      const pollCreated = Number(poll.created);
+      if (pollCreated && (pollCreated < since || pollCreated > until)) {
         continue;
       }
       try {
@@ -1467,7 +1628,13 @@ const computeRating = async (period, weights, custom) => {
           bump(pollsByUser, userId);
         }
       } catch (error) {
-        warn(`Не удалось получить опрос ${poll.id}: ${error.message}`);
+        // `polls.getVoters` не поддерживает сервисный ключ: участников
+        // опроса можно получить только пользовательским токеном.
+        const hint =
+          error?.code === 27 || error?.code === 15 || error?.code === 5
+            ? ' (опросы VK отдаёт только по пользовательскому токену)'
+            : '';
+        warn(`Не удалось получить опрос ${poll.id}: ${error.message}${hint}`);
       }
     }
   }
@@ -1481,7 +1648,7 @@ const computeRating = async (period, weights, custom) => {
 
   let profiles = new Map();
   try {
-    profiles = await fetchVkUsers([...userIds]);
+    profiles = await fetchVkUsers([...userIds], lang);
   } catch (error) {
     warn(`Не удалось получить имена участников: ${error.message}`);
   }
@@ -1533,7 +1700,7 @@ const computeRating = async (period, weights, custom) => {
     updatedAt: new Date().toISOString(),
     participants,
     warnings,
-    totalPosts: posts.length,
+    totalPosts: periodPosts,
   };
 };
 
@@ -1555,6 +1722,28 @@ const saveRatingState = async (rating) => {
   const saved = await writeSnapshot(snapshot);
   await backupSnapshot(previous);
   return saved;
+};
+
+/**
+ * Язык имён участников: из тела запроса, из `Accept-Language` или `ru`.
+ * Язык нужен, чтобы `users.get` не вернул транслит вместо русских имён.
+ */
+const normalizeRatingLanguage = (req, parsed) => {
+  const fromBody =
+    typeof parsed?.lang === 'string' ? parsed.lang.toLowerCase() : '';
+  if (RATING_LANGUAGES.has(fromBody)) {
+    return fromBody;
+  }
+
+  const header = String(req.headers?.['accept-language'] || '');
+  for (const part of header.split(',')) {
+    const base = part.trim().split(';')[0].split('-')[0].toLowerCase();
+    if (RATING_LANGUAGES.has(base)) {
+      return base;
+    }
+  }
+
+  return DEFAULT_RATING_LANGUAGE;
 };
 
 /** API настроек и пересчёта рейтинга. */
@@ -1621,7 +1810,8 @@ const handleRatingApi = async (req, res) => {
         ? { start: parsed.start, end: parsed.end }
         : null;
 
-    const snapshot = await computeRating(parsed.period, weights, custom);
+    const lang = normalizeRatingLanguage(req, parsed);
+    const snapshot = await computeRating(parsed.period, weights, custom, lang);
     const saved = await saveRatingState({ weights, snapshot });
     sendJson(res, 200, { ...saved, ...getStorageInfo() });
   } catch (error) {
@@ -1923,8 +2113,9 @@ const handleRatingCheckApi = async (req, res) => {
       filter: 'all',
     });
     result.wallCount = Number(wall?.count) || 0;
-    // Стена читается: уточняем, пользовательский это токен или сервисный.
-    result.tokenKind = await detectTokenKind();
+    // Стена читается: проверяем то, что реально нужно рейтингу, — лайки.
+    const firstPostId = Array.isArray(wall?.items) ? wall.items[0]?.id : null;
+    result.tokenKind = await detectTokenKind(groupId, firstPostId);
   } catch (error) {
     result.error = `wall.get: ${error.message}`;
     result.hint = vkAccessHint(error) || null;
