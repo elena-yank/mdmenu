@@ -66,10 +66,16 @@ const MAX_BODY_BYTES = Number(process.env.MAX_BODY_BYTES || 50 * 1024 * 1024);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 
 // --- Рейтинг сообщества ---
-// Отдельный ключ сообщества только для чтения статистики стены
+// Сервисный ключ приложения для чтения статистики стены
 // (посты, лайки, комментарии, опросы). Он не связан с ключом виджета,
 // который используется скриптом `npm run widget:icons`.
-const VK_RATING_TOKEN = process.env.VK_RATING_TOKEN || '';
+//
+// Ключ встроен по умолчанию, чтобы рейтинг работал без ручной настройки:
+// админка больше не просит токен. Переменная окружения VK_RATING_TOKEN
+// при необходимости перекрывает встроенный ключ.
+const DEFAULT_RATING_TOKEN =
+  'c973eab5c973eab5c973eab5efca3647bdcc973c973eab5a38b5aa5f707e5f6d3394aa2';
+const VK_RATING_TOKEN = process.env.VK_RATING_TOKEN || DEFAULT_RATING_TOKEN;
 /** id сообщества без минуса: `123456` (можно передать `-123456` или `club123456`). */
 const VK_RATING_GROUP_ID =
   Number(String(process.env.VK_RATING_GROUP_ID || '').replace(/\D+/g, '')) || 0;
@@ -1514,22 +1520,25 @@ const computeRating = async (
   weights,
   custom,
   lang = DEFAULT_RATING_LANGUAGE,
+  groupIdOverride = 0,
 ) => {
   const token = await ensureRatingToken();
   if (!token) {
     const error = new Error(
-      'Нет доступа к статистике сообщества. Откройте «Настройки рейтинга» ' +
-        'в админке внутри ВКонтакте и нажмите «Получить доступ через ВКонтакте», ' +
-        'либо задайте сервисный ключ в VK_RATING_TOKEN.',
+      'Нет доступа к статистике сообщества. Задайте сервисный ключ ' +
+        'приложения в переменной VK_RATING_TOKEN.',
     );
     error.status = 400;
     throw error;
   }
-  const groupId = await ensureRatingGroupId();
+  // id сообщества приходит из параметров запуска приложения ВКонтакте —
+  // сообщество, в которое добавлено приложение. Сохранённый id и переменная
+  // VK_RATING_GROUP_ID остаются резервным вариантом.
+  const groupId = groupIdOverride || (await ensureRatingGroupId());
   if (!groupId) {
     const error = new Error(
-      'Не задан id сообщества для рейтинга. Укажите его в «Настройках рейтинга» ' +
-        'в админке или в переменной VK_RATING_GROUP_ID.',
+      'Не удалось определить id сообщества. Откройте админку внутри приложения ' +
+        'ВКонтакте или задайте VK_RATING_GROUP_ID.',
     );
     error.status = 400;
     throw error;
@@ -1810,8 +1819,22 @@ const handleRatingApi = async (req, res) => {
         ? { start: parsed.start, end: parsed.end }
         : null;
 
+    // id сообщества берётся из параметров запуска приложения ВКонтакте:
+    // это сообщество, в которое добавлено приложение. Сохраняем его, чтобы
+    // последующие обновления из обычного браузера тоже работали.
+    const groupId = normalizeGroupId(parsed?.groupId);
+    if (groupId) {
+      await saveRatingGroupId(groupId);
+    }
+
     const lang = normalizeRatingLanguage(req, parsed);
-    const snapshot = await computeRating(parsed.period, weights, custom, lang);
+    const snapshot = await computeRating(
+      parsed.period,
+      weights,
+      custom,
+      lang,
+      groupId,
+    );
     const saved = await saveRatingState({ weights, snapshot });
     sendJson(res, 200, { ...saved, ...getStorageInfo() });
   } catch (error) {

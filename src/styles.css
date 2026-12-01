@@ -948,6 +948,14 @@ a.modal-contact__value:hover {
   gap: 12px;
 }
 
+/* Подписи полей «Баллы за активность»: компактный шрифт, чтобы
+   длинные названия помещались в одну строку. */
+.admin-rating-weights .admin-field__label {
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
 .admin-panel__head {
   display: flex;
   flex-wrap: wrap;

@@ -341,12 +341,16 @@ export const saveRatingSettings = (
 /**
  * Пересчитывает рейтинг за выбранный период и сохраняет снимок.
  * Для периода `custom` передаются конкретные даты начала и конца.
+ *
+ * `groupId` — id сообщества, в которое добавлено приложение (из параметров
+ * запуска ВКонтакте). Сервер считает рейтинг именно по нему.
  */
 export const refreshRating = (
   period: RatingPeriod,
   weights: RatingWeights,
   password: string,
   range?: RatingDateRange,
+  groupId?: number,
 ): Promise<RatingActionResult> =>
   requestRating(
     'POST',
@@ -354,6 +358,7 @@ export const refreshRating = (
       period,
       weights,
       ...(range ? { start: range.start, end: range.end } : {}),
+      ...(groupId ? { groupId } : {}),
     },
     password,
   );

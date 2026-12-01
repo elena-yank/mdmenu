@@ -7,35 +7,14 @@ import {
 import type { RatingPeriod, RatingWeights } from '../data/ratingStore';
 import { computeRatingInBrowser } from '../data/ratingCompute';
 import {
-  checkRatingAccess,
-  clearRatingToken,
-  getRatingConfig,
-  getRatingTokenStatus,
   publishRatingSnapshot,
   refreshRating,
-  saveRatingGroupId,
   saveRatingSettings,
-  saveRatingToken,
-} from '../data/remoteContent';
-import type {
-  RatingCheckResult,
-  RatingTokenKind,
-  RatingTokenStatus,
 } from '../data/remoteContent';
 import { getLaunchParams, getUserAccessToken } from '../vkBridge';
 import { Field, TextInput } from './AdminFields';
 
 type Status = { kind: 'ok' | 'error'; text: string };
-
-/** Человеческое описание типа токена для диагностики. */
-const TOKEN_KIND_LABELS: Record<NonNullable<RatingTokenKind>, string> = {
-  user: 'пользовательский — подходит',
-  service: 'сервисный ключ приложения — подходит',
-  community: 'ключ сообщества — не подходит для стены',
-  invalid: 'недействительный или истёкший',
-  'no-access': 'нет доступа к стене сообщества',
-  unknown: 'не удалось определить',
-};
 
 /**
  * Похоже ли сообщение сервера на проблему с доступом к стене
@@ -54,8 +33,7 @@ const isTokenAccessError = (message: string): boolean =>
 const explainBrowserError = (message: string): string =>
   /failed to fetch|networkerror|load failed|network request failed/i.test(message)
     ? `${message}. Браузер заблокировал прямой запрос к VK API (CORS). ` +
-      'Задайте сервисный ключ приложения на сервере — тогда рейтинг считается ' +
-      'без участия браузера.'
+      'Откройте админку внутри приложения ВКонтакте.'
     : message;
 
 type WeightsDraft = Record<keyof RatingWeights, string>;
@@ -111,6 +89,10 @@ const defaultEndDate = (): string => toInputDate(new Date());
  * Здесь администратор:
  *  - пересчитывает рейтинг за нужный период кнопкой «Обновить виджет»;
  *  - задаёт, сколько баллов даёт каждая активность.
+ *
+ * Токен доступа и id сообщества не запрашиваются: сервер использует
+ * встроенный сервисный ключ приложения, а id сообщества берётся автоматически
+ * из параметров запуска — это сообщество, в которое добавлено приложение.
  */
 export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
   const published = useRating();
@@ -125,22 +107,6 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
   const [customStart, setCustomStart] = useState<string>(defaultStartDate);
   const [customEnd, setCustomEnd] = useState<string>(defaultEndDate);
   const [status, setStatus] = useState<Status | null>(null);
-  const [tokenStatus, setTokenStatus] = useState<RatingTokenStatus | null>(null);
-  const [tokenBusy, setTokenBusy] = useState(false);
-  const [tokenMessage, setTokenMessage] = useState<Status | null>(null);
-  const [manualToken, setManualToken] = useState('');
-  const [groupIdDraft, setGroupIdDraft] = useState('');
-  const [checking, setChecking] = useState(false);
-  const [checkAttempted, setCheckAttempted] = useState(false);
-  const [checkResult, setCheckResult] = useState<RatingCheckResult | null>(null);
-
-  /** Спрашивает сервер, видит ли он токен и отвечает ли VK API. */
-  const runCheck = async (): Promise<RatingCheckResult | null> => {
-    const result = await checkRatingAccess(adminPassword);
-    setCheckResult(result);
-    setCheckAttempted(true);
-    return result;
-  };
 
   // Сервер прислал новые настройки (например, с другого устройства),
   // а локальных правок нет — подхватываем их.
@@ -149,30 +115,6 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
       setDraft(toDraft(published.weights));
     }
   }, [published.weights, dirty]);
-
-  // Узнаём, есть ли у сервера токен для чтения статистики.
-  useEffect(() => {
-    let cancelled = false;
-    void getRatingTokenStatus(adminPassword).then((next) => {
-      if (!cancelled) {
-        setTokenStatus(next);
-      }
-    });
-    void getRatingConfig(adminPassword).then((config) => {
-      if (!cancelled && config?.groupId) {
-        setGroupIdDraft(String(config.groupId));
-      }
-    });
-    void checkRatingAccess(adminPassword).then((result) => {
-      if (!cancelled) {
-        setCheckResult(result);
-        setCheckAttempted(true);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [adminPassword]);
 
   const updateWeight = (key: keyof RatingWeights, value: string) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -195,148 +137,6 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
     setStatus({ kind: 'error', text: result.error });
   };
 
-  /** Запрашивает пользовательский токен у VK Bridge и сохраняет на сервере. */
-  const handleGetToken = async () => {
-    if (tokenBusy) {
-      return;
-    }
-    setTokenBusy(true);
-    setTokenMessage(null);
-
-    const launch = await getLaunchParams();
-    const access = await getUserAccessToken('wall');
-    if (!access.ok) {
-      setTokenBusy(false);
-      setTokenMessage({ kind: 'error', text: access.message });
-      return;
-    }
-
-    const saved = await saveRatingToken(
-      access.token,
-      adminPassword,
-      launch.groupId ?? undefined,
-    );
-    setTokenBusy(false);
-
-    if (!saved.ok) {
-      setTokenMessage({ kind: 'error', text: saved.error });
-      return;
-    }
-
-    if (launch.groupId) {
-      setGroupIdDraft(String(launch.groupId));
-    }
-    setTokenStatus({ configured: true, source: 'file' });
-    setTokenMessage({
-      kind: 'ok',
-      text: 'Доступ к статистике получен. Теперь можно обновить рейтинг.',
-    });
-    void runCheck();
-  };
-
-  /** Сохраняет id сообщества, для которого считается рейтинг. */
-  const handleSaveGroupId = async () => {
-    const id = Number(groupIdDraft.replace(/\D+/g, ''));
-    if (!Number.isInteger(id) || id <= 0) {
-      setTokenMessage({
-        kind: 'error',
-        text: 'Укажите числовой id сообщества, например 243292810.',
-      });
-      return;
-    }
-
-    setTokenBusy(true);
-    setTokenMessage(null);
-    const result = await saveRatingGroupId(id, adminPassword);
-    setTokenBusy(false);
-
-    if (!result.ok) {
-      setTokenMessage({ kind: 'error', text: result.error });
-      return;
-    }
-
-    setGroupIdDraft(String(id));
-    setTokenMessage({ kind: 'ok', text: `ID сообщества ${id} сохранён.` });
-    void runCheck();
-  };
-
-  /** Сохраняет токен, вставленный вручную (сервисный или пользовательский). */
-  const handleSaveManualToken = async () => {
-    const token = manualToken.trim();
-    if (tokenBusy || !token) {
-      return;
-    }
-    setTokenBusy(true);
-    setTokenMessage(null);
-
-    const saved = await saveRatingToken(token, adminPassword);
-    setTokenBusy(false);
-
-    if (!saved.ok) {
-      setTokenMessage({ kind: 'error', text: saved.error });
-      return;
-    }
-
-    setManualToken('');
-    setTokenStatus({ configured: true, source: 'file' });
-    setTokenMessage({ kind: 'ok', text: 'Токен сохранён на сервере.' });
-    void runCheck();
-  };
-
-  const handleClearToken = async () => {
-    if (tokenBusy) {
-      return;
-    }
-    setTokenBusy(true);
-    setTokenMessage(null);
-
-    const result = await clearRatingToken(adminPassword);
-    if (!result.ok) {
-      setTokenBusy(false);
-      setTokenMessage({ kind: 'error', text: result.error });
-      return;
-    }
-
-    const next = await getRatingTokenStatus(adminPassword);
-    setTokenBusy(false);
-    setTokenStatus(next);
-    setTokenMessage({
-      kind: 'ok',
-      text: 'Сохранённый токен удалён. Если задан VK_RATING_TOKEN, сервер снова использует его.',
-    });
-    void runCheck();
-  };
-
-  /** Ручная проверка: видит ли сервер токен и отвечает ли VK API. */
-  const handleCheckAccess = async () => {
-    if (checking || tokenBusy) {
-      return;
-    }
-    setChecking(true);
-    const result = await runCheck();
-    setChecking(false);
-
-    if (!result) {
-      setTokenMessage({
-        kind: 'error',
-        text: 'Не удалось проверить доступ: сервер не ответил.',
-      });
-      return;
-    }
-
-    setTokenMessage(
-      result.error
-        ? {
-            kind: 'error',
-            text: `Проверка доступа: ${result.error}${result.hint ?? ''}`,
-          }
-        : {
-            kind: 'ok',
-            text: 'Доступ к статистике работает — рейтинг можно обновлять.',
-          },
-    );
-  };
-
   /**
    * Считает рейтинг прямо в браузере пользовательским токеном ВК.
    *
@@ -346,17 +146,15 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
    */
   const refreshInBrowser = async (): Promise<boolean> => {
     const launch = await getLaunchParams();
-    const draftId = Number(groupIdDraft.replace(/\D+/g, ''));
-    const groupId =
-      launch.groupId ??
-      (Number.isInteger(draftId) && draftId > 0 ? draftId : 0);
+    const groupId = launch.groupId ?? 0;
 
     if (!groupId) {
       setStatus({
         kind: 'error',
         text:
-          'Не удалось определить ID сообщества. Укажите его в поле выше, ' +
-          'нажмите «Сохранить ID» и повторите.',
+          'Не удалось определить ID сообщества. Откройте админку внутри ' +
+          'приложения ВКонтакте — ID берётся автоматически из сообщества, ' +
+          'в которое добавлено приложение.',
       });
       return false;
     }
@@ -367,8 +165,7 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
         kind: 'error',
         text:
           `Не удалось получить доступ через ВКонтакте: ${access.message} ` +
-          'Расчёт в браузере работает только внутри приложения ВК. ' +
-          'В обычном браузере задайте сервисный ключ приложения.',
+          'Расчёт в браузере работает только внутри приложения ВК.',
       });
       return false;
     }
@@ -448,6 +245,11 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
     setRefreshing(true);
     setStatus(null);
 
+    // id сообщества берём автоматически из параметров запуска приложения:
+    // это сообщество, в которое добавлено приложение.
+    const launch = await getLaunchParams();
+    const groupId = launch.groupId ?? undefined;
+
     const result = await refreshRating(
       period,
       fromDraft(draft),
@@ -455,6 +257,7 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
       period === 'custom'
         ? { start: customStart, end: customEnd }
         : undefined,
+      groupId,
     );
 
     if (result.ok) {
@@ -470,8 +273,7 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
       return;
     }
 
-    // Сервер не смог прочитать стену (ключ сообщества) — считаем в браузере
-    // через ВКонтакте: это работает и с сохранённым ключом сообщества.
+    // Сервер не смог прочитать стену — считаем в браузере через ВКонтакте.
     if (isTokenAccessError(result.error)) {
       await refreshInBrowser();
       setRefreshing(false);
@@ -484,225 +286,10 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
 
   const snapshot = published.snapshot;
 
-  /** Токен есть и им действительно можно читать стену. */
-  const tokenUsable =
-    Boolean(tokenStatus?.configured) &&
-    checkResult?.tokenKind !== 'community' &&
-    checkResult?.tokenKind !== 'invalid' &&
-    checkResult?.tokenKind !== 'no-access';
-
-  const tokenLabel =
-    tokenStatus === null
-      ? 'Статус доступа не удалось получить (сервер недоступен).'
-      : tokenStatus.configured
-        ? checkResult?.tokenKind === 'community'
-          ? 'Сохранён ключ сообщества — VK не разрешает ему читать стену. ' +
-            'Нужен пользовательский токен или сервисный ключ.'
-          : tokenStatus.source === 'env'
-            ? 'Токен задан переменной окружения VK_RATING_TOKEN.'
-            : 'Токен сохранён на сервере.'
-        : 'Доступ к статистике не настроен.';
-
   return (
     <>
       <section className="admin-panel">
-        <h2 className="admin-panel__title">Доступ к статистике ВКонтакте</h2>
-        <p className="admin-hint">
-          Ключ сообщества (community token) для рейтинга не подходит: VK не
-          разрешает ему ни <code>wall.get</code>, ни <code>likes.getList</code>,
-          ни <code>wall.getComments</code> (ошибка 27) — права ключа тут не
-          помогают. Поэтому рейтинг читается токеном, у которого есть доступ к
-          открытым данным сообщества.
-        </p>
-        <p className="admin-hint">
-          Самый простой путь — <strong>сервисный ключ доступа приложения</strong>:
-          он не требует запросов прав у пользователей, не истекает и читает
-          стену, лайки и комментарии. Создайте его в{' '}
-          <a
-            href="https://dev.vk.com/ru/apps"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            настройках приложения
-          </a>{' '}
-          («Сервисный ключ доступа») и вставьте ниже или задайте в
-          <code>VK_RATING_TOKEN</code>. Пользовательский токен нужен только для
-          опросов: <code>polls.getVoters</code> сервисный ключ не поддерживает.
-        </p>
-        <p className="admin-hint">
-          Кнопка «Получить доступ через ВКонтакте» — резервный вариант: она
-          запрашивает пользовательский токен и работает только внутри приложения
-          ВК (шестерёнка в шапке меню).
-        </p>
-
-        <div className="admin-rating-token">
-          <span
-            className={
-              tokenUsable
-                ? 'admin-rating-token__state admin-rating-token__state--ok'
-                : 'admin-rating-token__state'
-            }
-          >
-            {tokenLabel}
-          </span>
-          <div className="admin-rating-token__actions">
-            <button
-              type="button"
-              className="admin-btn admin-btn--primary"
-              onClick={() => void handleGetToken()}
-              disabled={tokenBusy}
-            >
-              {tokenBusy
-                ? 'Запрашиваем…'
-                : tokenStatus?.configured
-                  ? 'Обновить доступ через ВКонтакте'
-                  : 'Получить доступ через ВКонтакте'}
-            </button>
-            {tokenStatus?.source === 'file' ? (
-              <button
-                type="button"
-                className="admin-btn admin-btn--ghost"
-                onClick={() => void handleClearToken()}
-                disabled={tokenBusy}
-              >
-                Удалить токен
-              </button>
-            ) : null}
-          </div>
-        </div>
-
-        {tokenMessage ? (
-          <div className={`admin__status admin__status--${tokenMessage.kind}`}>
-            <span>{tokenMessage.text}</span>
-            <button
-              type="button"
-              className="admin__status-close"
-              onClick={() => setTokenMessage(null)}
-              aria-label="Закрыть уведомление"
-            >
-              ✕
-            </button>
-          </div>
-        ) : null}
-
-        <details className="admin-rating-manual">
-          <summary>Вставить токен вручную</summary>
-          <p className="admin-hint">
-            Подойдёт сервисный ключ доступа приложения (dev.vk.com →
-            «Мои приложения» → приложение → «Настройки» → «Сервисный ключ
-            доступа»). Он читает стену, лайки и комментарии без запросов прав у
-            пользователей. Пользовательский токен с правом wall тоже подойдёт, а
-            для участников опросов он обязателен. Ключ сообщества (community
-            token) не подойдёт: VK возвращает ошибку 27 на wall.get при любых
-            правах ключа — сервер отклонит его при сохранении.
-          </p>
-          <div className="admin-rating-manual__row">
-            <TextInput
-              value={manualToken}
-              onChange={setManualToken}
-              placeholder="vk1.a..."
-            />
-            <button
-              type="button"
-              className="admin-btn"
-              onClick={() => void handleSaveManualToken()}
-              disabled={tokenBusy || !manualToken.trim()}
-            >
-              Сохранить токен
-            </button>
-          </div>
-        </details>
-
-        <div className="admin-rating-group">
-          <Field label="ID сообщества для рейтинга">
-            <TextInput
-              value={groupIdDraft}
-              onChange={setGroupIdDraft}
-              placeholder="243292810"
-            />
-          </Field>
-          <button
-            type="button"
-            className="admin-btn"
-            onClick={() => void handleSaveGroupId()}
-            disabled={tokenBusy || !groupIdDraft.trim()}
-          >
-            Сохранить ID
-          </button>
-        </div>
-        <p className="admin-hint">
-          Число из адреса сообщества: vk.com/club243292810 → 243292810.
-          Сохраняется на сервере и важнее переменной VK_RATING_GROUP_ID.
-        </p>
-
-        <div className="admin-rating-check">
-          <button
-            type="button"
-            className="admin-btn"
-            onClick={() => void handleCheckAccess()}
-            disabled={checking || tokenBusy}
-          >
-            {checking ? 'Проверяем…' : 'Проверить доступ'}
-          </button>
-          {checkResult ? (
-            <ul className="admin-rating-check__list">
-              <li>
-                Токен на сервере:{' '}
-                {checkResult.tokenConfigured
-                  ? checkResult.tokenSource === 'env'
-                    ? 'да (VK_RATING_TOKEN)'
-                    : 'да (сохранён в админке)'
-                  : 'нет'}
-              </li>
-              <li>
-                ID сообщества:{' '}
-                {checkResult.groupId
-                  ? `${checkResult.groupId} (${
-                      checkResult.groupIdSource === 'env'
-                        ? 'VK_RATING_GROUP_ID'
-                        : 'сохранён в админке'
-                    })`
-                  : 'не задан'}
-              </li>
-              <li>Сообщество: {checkResult.groupName ?? '—'}</li>
-              <li>
-                Постов на стене:{' '}
-                {checkResult.wallCount === null ? '—' : checkResult.wallCount}
-              </li>
-              {checkResult.tokenKind ? (
-                <li>Тип токена: {TOKEN_KIND_LABELS[checkResult.tokenKind]}</li>
-              ) : null}
-              {checkResult.error ? (
-                <li className="admin-rating-check__error">
-                  Ошибка: {checkResult.error}
-                </li>
-              ) : null}
-              {checkResult.hint ? (
-                <li className="admin-rating-check__error">
-                  Что делать: {checkResult.hint.trim()}
-                </li>
-              ) : null}
-            </ul>
-          ) : checkAttempted ? (
-            <p className="admin-hint">
-              Сервер не ответил на запрос проверки — возможно, он недоступен
-              или запущена старая сборка без этого эндпоинта.
-            </p>
-          ) : null}
-        </div>
-      </section>
-
-      <section className="admin-panel">
         <h2 className="admin-panel__title">Обновление рейтинга</h2>
-        <p className="admin-hint">
-          Кнопка пересчитывает рейтинг по активности участников сообщества за
-          выбранный период и публикует результат. После подтверждения данные
-          обновятся в меню, на сайте и в приложении ВКонтакте. Если на сервере
-          задан рабочий токен (сервисный ключ приложения или пользовательский),
-          расчёт идёт на сервере. Если токена нет, приложение попробует
-          посчитать рейтинг в браузере через VK Bridge — это работает только
-          внутри ВК и требует подтверждения доступа.
-        </p>
 
         <div className="admin-rating-refresh">
           <button
@@ -789,9 +376,7 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
             </div>
             <p className="admin-hint">
               Пересчёт может занять до минуты: посты, лайки, комментарии и
-              опросы читаются через VK API последовательно. Надёжнее задать
-              сервисный ключ приложения на сервере — тогда расчёт не зависит от
-              того, где открыта админка, и не требует подтверждений в ВК.
+              опросы читаются через VK API последовательно.
             </p>
           </div>
         ) : null}
@@ -812,11 +397,7 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
 
       <section className="admin-panel">
         <h2 className="admin-panel__title">Баллы за активность</h2>
-        <p className="admin-hint">
-          Сколько баллов получает участник за каждое действие. Изменения
-          применяются при следующем обновлении рейтинга.
-        </p>
-        <div className="admin-panel__grid">
+        <div className="admin-panel__grid admin-rating-weights">
           <Field label="Баллов за лайк у поста">
             <TextInput
               type="number"
