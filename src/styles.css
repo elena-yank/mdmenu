@@ -2009,6 +2009,31 @@ a.modal-contact__value:hover {
   flex: 1 1 220px;
 }
 
+.admin-rating-check {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #1f2833;
+}
+
+.admin-rating-check__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: #c7d2de;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.admin-rating-check__error {
+  color: #ff8a8a;
+}
+
 .admin-rating-period {
   display: flex;
   flex-direction: column;

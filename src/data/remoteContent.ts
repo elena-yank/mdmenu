@@ -27,6 +27,8 @@ const RATING_URL = `${import.meta.env.BASE_URL}api/rating`;
 const RATING_TOKEN_URL = `${import.meta.env.BASE_URL}api/rating/token`;
 /** Эндпоинт id сообщества для рейтинга (только для админки). */
 const RATING_CONFIG_URL = `${import.meta.env.BASE_URL}api/rating/config`;
+/** Эндпоинт диагностики доступа к статистике (только для админки). */
+const RATING_CHECK_URL = `${import.meta.env.BASE_URL}api/rating/check`;
 
 /** Где сервер хранит опубликованное содержимое. */
 export type StorageKind = 'postgres' | 'file';
@@ -501,6 +503,75 @@ export const saveRatingGroupId = async (
   }
 
   return { ok: true };
+};
+
+/** Результат диагностики доступа к статистике сообщества. */
+export interface RatingCheckResult {
+  tokenConfigured: boolean;
+  tokenSource: RatingTokenSource;
+  groupId: number | null;
+  groupIdSource: RatingTokenSource;
+  groupName: string | null;
+  wallCount: number | null;
+  error: string | null;
+}
+
+/**
+ * Спрашивает сервер, видит ли он токен и id сообщества и отвечает ли VK API.
+ * Помогает понять, почему обновление рейтинга не работает.
+ */
+export const checkRatingAccess = async (
+  password: string,
+): Promise<RatingCheckResult | null> => {
+  let response: Response;
+  try {
+    response = await fetch(RATING_CHECK_URL, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/json',
+        'X-Admin-Password': password,
+      },
+    });
+  } catch {
+    return null;
+  }
+
+  if (!response.ok) {
+    return null;
+  }
+
+  const data = (await response
+    .json()
+    .catch(() => null)) as {
+    tokenConfigured?: unknown;
+    tokenSource?: unknown;
+    groupId?: unknown;
+    groupIdSource?: unknown;
+    groupName?: unknown;
+    wallCount?: unknown;
+    error?: unknown;
+  } | null;
+
+  const toSource = (value: unknown): RatingTokenSource =>
+    value === 'env' || value === 'file' ? value : null;
+
+  const groupId = Number(data?.groupId);
+  const wallCount = Number(data?.wallCount);
+
+  return {
+    tokenConfigured: Boolean(data?.tokenConfigured),
+    tokenSource: toSource(data?.tokenSource),
+    groupId: Number.isInteger(groupId) && groupId > 0 ? groupId : null,
+    groupIdSource: toSource(data?.groupIdSource),
+    groupName:
+      typeof data?.groupName === 'string' && data.groupName
+        ? data.groupName
+        : null,
+    wallCount:
+      Number.isInteger(wallCount) && wallCount >= 0 ? wallCount : null,
+    error: typeof data?.error === 'string' && data.error ? data.error : null,
+  };
 };
 
 /**

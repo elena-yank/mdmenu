@@ -6,6 +6,7 @@ import {
 } from '../data/ratingStore';
 import type { RatingPeriod, RatingWeights } from '../data/ratingStore';
 import {
+  checkRatingAccess,
   clearRatingToken,
   getRatingConfig,
   getRatingTokenStatus,
@@ -14,7 +15,7 @@ import {
   saveRatingSettings,
   saveRatingToken,
 } from '../data/remoteContent';
-import type { RatingTokenStatus } from '../data/remoteContent';
+import type { RatingCheckResult, RatingTokenStatus } from '../data/remoteContent';
 import { getLaunchParams, getUserAccessToken } from '../vkBridge';
 import { Field, TextInput } from './AdminFields';
 
@@ -92,6 +93,17 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
   const [tokenMessage, setTokenMessage] = useState<Status | null>(null);
   const [manualToken, setManualToken] = useState('');
   const [groupIdDraft, setGroupIdDraft] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [checkAttempted, setCheckAttempted] = useState(false);
+  const [checkResult, setCheckResult] = useState<RatingCheckResult | null>(null);
+
+  /** Спрашивает сервер, видит ли он токен и отвечает ли VK API. */
+  const runCheck = async (): Promise<RatingCheckResult | null> => {
+    const result = await checkRatingAccess(adminPassword);
+    setCheckResult(result);
+    setCheckAttempted(true);
+    return result;
+  };
 
   // Сервер прислал новые настройки (например, с другого устройства),
   // а локальных правок нет — подхватываем их.
@@ -112,6 +124,12 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
     void getRatingConfig(adminPassword).then((config) => {
       if (!cancelled && config?.groupId) {
         setGroupIdDraft(String(config.groupId));
+      }
+    });
+    void checkRatingAccess(adminPassword).then((result) => {
+      if (!cancelled) {
+        setCheckResult(result);
+        setCheckAttempted(true);
       }
     });
     return () => {
@@ -176,6 +194,7 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
       kind: 'ok',
       text: 'Доступ к статистике получен. Теперь можно обновить рейтинг.',
     });
+    void runCheck();
   };
 
   /** Сохраняет id сообщества, для которого считается рейтинг. */
@@ -201,6 +220,7 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
 
     setGroupIdDraft(String(id));
     setTokenMessage({ kind: 'ok', text: `ID сообщества ${id} сохранён.` });
+    void runCheck();
   };
 
   /** Сохраняет токен, вставленный вручную (сервисный или пользовательский). */
@@ -223,6 +243,7 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
     setManualToken('');
     setTokenStatus({ configured: true, source: 'file' });
     setTokenMessage({ kind: 'ok', text: 'Токен сохранён на сервере.' });
+    void runCheck();
   };
 
   const handleClearToken = async () => {
@@ -246,6 +267,34 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
       kind: 'ok',
       text: 'Сохранённый токен удалён. Если задан VK_RATING_TOKEN, сервер снова использует его.',
     });
+    void runCheck();
+  };
+
+  /** Ручная проверка: видит ли сервер токен и отвечает ли VK API. */
+  const handleCheckAccess = async () => {
+    if (checking || tokenBusy) {
+      return;
+    }
+    setChecking(true);
+    const result = await runCheck();
+    setChecking(false);
+
+    if (!result) {
+      setTokenMessage({
+        kind: 'error',
+        text: 'Не удалось проверить доступ: сервер не ответил.',
+      });
+      return;
+    }
+
+    setTokenMessage(
+      result.error
+        ? { kind: 'error', text: `Проверка доступа: ${result.error}` }
+        : {
+            kind: 'ok',
+            text: 'Доступ к статистике работает — рейтинг можно обновлять.',
+          },
+    );
   };
 
   const handleRefresh = async () => {
@@ -424,6 +473,54 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
           Число из адреса сообщества: vk.com/club243292810 → 243292810.
           Сохраняется на сервере и важнее переменной VK_RATING_GROUP_ID.
         </p>
+
+        <div className="admin-rating-check">
+          <button
+            type="button"
+            className="admin-btn"
+            onClick={() => void handleCheckAccess()}
+            disabled={checking || tokenBusy}
+          >
+            {checking ? 'Проверяем…' : 'Проверить доступ'}
+          </button>
+          {checkResult ? (
+            <ul className="admin-rating-check__list">
+              <li>
+                Токен на сервере:{' '}
+                {checkResult.tokenConfigured
+                  ? checkResult.tokenSource === 'env'
+                    ? 'да (VK_RATING_TOKEN)'
+                    : 'да (сохранён в админке)'
+                  : 'нет'}
+              </li>
+              <li>
+                ID сообщества:{' '}
+                {checkResult.groupId
+                  ? `${checkResult.groupId} (${
+                      checkResult.groupIdSource === 'env'
+                        ? 'VK_RATING_GROUP_ID'
+                        : 'сохранён в админке'
+                    })`
+                  : 'не задан'}
+              </li>
+              <li>Сообщество: {checkResult.groupName ?? '—'}</li>
+              <li>
+                Постов на стене:{' '}
+                {checkResult.wallCount === null ? '—' : checkResult.wallCount}
+              </li>
+              {checkResult.error ? (
+                <li className="admin-rating-check__error">
+                  Ошибка: {checkResult.error}
+                </li>
+              ) : null}
+            </ul>
+          ) : checkAttempted ? (
+            <p className="admin-hint">
+              Сервер не ответил на запрос проверки — возможно, он недоступен
+              или запущена старая сборка без этого эндпоинта.
+            </p>
+          ) : null}
+        </div>
       </section>
 
       <section className="admin-panel">

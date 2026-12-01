@@ -470,6 +470,85 @@ const loadPg = async () => {
   }
 };
 
+/** Ошибка «база данных не существует» (PostgreSQL код 3D000). */
+const isMissingDatabaseError = (error) => {
+  if (!error) {
+    return false;
+  }
+  if (error.code === '3D000') {
+    return true;
+  }
+  return /database .* does not exist/i.test(String(error.message || ''));
+};
+
+/**
+ * Создаёт базу из `DATABASE_URL`, если её ещё нет. Пробует один раз за
+ * процесс: подключается к служебной базе `postgres` теми же учётными данными
+ * и выполняет `CREATE DATABASE`. Если прав нет — возвращает `false`,
+ * сервер продолжит работать с JSON-файлом.
+ */
+let dbCreateAttempted = false;
+const createDatabaseIfMissing = async (pg) => {
+  if (dbCreateAttempted) {
+    return false;
+  }
+  dbCreateAttempted = true;
+
+  let parsed;
+  try {
+    parsed = new URL(DATABASE_URL);
+  } catch {
+    return false;
+  }
+
+  const dbName = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
+  if (!dbName || dbName === 'postgres') {
+    return false;
+  }
+
+  const adminUrl = new URL(DATABASE_URL);
+  adminUrl.pathname = '/postgres';
+  const admin = new pg.default.Client({
+    connectionString: adminUrl.toString(),
+    connectionTimeoutMillis: 5000,
+  });
+
+  try {
+    await admin.connect();
+    // Имя базы может содержать кавычки — экранируем их удвоением.
+    const escaped = dbName.replace(/"/g, '""');
+    await admin.query(`CREATE DATABASE "${escaped}"`);
+    console.log(`[server] база данных "${dbName}" создана автоматически`);
+    return true;
+  } catch (error) {
+    console.warn(
+      `[server] не удалось создать базу "${dbName}" автоматически: ${error.message}. ` +
+        'Создайте её вручную (CREATE DATABASE) или проверьте права пользователя.',
+    );
+    return false;
+  } finally {
+    await admin.end().catch(() => {});
+  }
+};
+
+/** Создаёт таблицу и применяет миграции к уже существующей. */
+const initSchema = async (client) => {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS ${DB_TABLE} (
+      id smallint PRIMARY KEY DEFAULT 1,
+      content jsonb,
+      links jsonb,
+      rating jsonb,
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      CONSTRAINT ${DB_TABLE}_single_row CHECK (id = 1)
+    )
+  `);
+  // Миграция старых таблиц: колонка рейтинга появилась позже.
+  await client.query(
+    `ALTER TABLE ${DB_TABLE} ADD COLUMN IF NOT EXISTS rating jsonb`,
+  );
+};
+
 /**
  * Подключается к PostgreSQL. Повторяет попытки `attempts` раз с паузой 2 с:
  * база может стартовать позже приложения. Возвращает `true`, если пул готов.
@@ -501,32 +580,37 @@ const connectPostgres = async (attempts = 1) => {
 
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
       try {
-        await candidate.query(`
-          CREATE TABLE IF NOT EXISTS ${DB_TABLE} (
-            id smallint PRIMARY KEY DEFAULT 1,
-            content jsonb,
-            links jsonb,
-            rating jsonb,
-            updated_at timestamptz NOT NULL DEFAULT now(),
-            CONSTRAINT ${DB_TABLE}_single_row CHECK (id = 1)
-          )
-        `);
-        // Миграция старых таблиц: колонка рейтинга появилась позже.
-        await candidate.query(
-          `ALTER TABLE ${DB_TABLE} ADD COLUMN IF NOT EXISTS rating jsonb`,
-        );
+        await initSchema(candidate);
         pool = candidate;
         lastDbError = null;
         console.log('[server] PostgreSQL подключён');
         return true;
       } catch (error) {
+        let failure = error;
+
+        // Базы ещё нет — создаём её и сразу повторяем, не расходуя попытку.
+        if (isMissingDatabaseError(failure) && !dbCreateAttempted) {
+          const created = await createDatabaseIfMissing(pg);
+          if (created) {
+            try {
+              await initSchema(candidate);
+              pool = candidate;
+              lastDbError = null;
+              console.log('[server] PostgreSQL подключён (база создана)');
+              return true;
+            } catch (retryError) {
+              failure = retryError;
+            }
+          }
+        }
+
         // При переподключении по таймеру не засоряем лог одной и той же
         // ошибкой каждую минуту — пишем только когда текст изменился.
-        const changed = lastDbError !== error.message;
-        lastDbError = error.message;
+        const changed = lastDbError !== failure.message;
+        lastDbError = failure.message;
         if (changed || attempts > 1) {
           console.warn(
-            `[server] PostgreSQL недоступен (попытка ${attempt}/${attempts}): ${error.message}`,
+            `[server] PostgreSQL недоступен (попытка ${attempt}/${attempts}): ${failure.message}`,
           );
         }
         if (attempt < attempts) {
@@ -1608,6 +1692,66 @@ const handleRatingConfigApi = async (req, res) => {
   sendJson(res, 405, { error: 'Метод не поддерживается.' });
 };
 
+/** Диагностика доступа к статистике: что видит сервер и что отвечает VK. */
+const handleRatingCheckApi = async (req, res) => {
+  if (!verifyPassword(getAuthPassword(req))) {
+    sendJson(res, 401, { error: 'Неверный пароль администратора.' });
+    return;
+  }
+
+  const token = await ensureRatingToken();
+  const groupId = await ensureRatingGroupId();
+
+  const result = {
+    tokenConfigured: Boolean(token),
+    tokenSource: ratingTokenSource,
+    groupId: groupId || null,
+    groupIdSource: ratingGroupIdSource,
+    groupName: null,
+    wallCount: null,
+    error: null,
+  };
+
+  if (!token) {
+    result.error = 'Токен не задан на сервере.';
+    sendJson(res, 200, result);
+    return;
+  }
+  if (!groupId) {
+    result.error = 'ID сообщества не задан на сервере.';
+    sendJson(res, 200, result);
+    return;
+  }
+
+  try {
+    const groups = await callVk('groups.getById', {
+      group_ids: groupId,
+      fields: 'name',
+    });
+    const info = Array.isArray(groups)
+      ? groups[0]
+      : groups?.groups?.[0] ?? groups?.[0];
+    result.groupName = info?.name ?? null;
+  } catch (error) {
+    result.error = `groups.getById: ${error.message}`;
+    sendJson(res, 200, result);
+    return;
+  }
+
+  try {
+    const wall = await callVk('wall.get', {
+      owner_id: -groupId,
+      count: 1,
+      filter: 'all',
+    });
+    result.wallCount = Number(wall?.count) || 0;
+  } catch (error) {
+    result.error = `wall.get: ${error.message}`;
+  }
+
+  sendJson(res, 200, result);
+};
+
 const handleApi = async (req, res) => {
   if (req.method === 'GET' || req.method === 'HEAD') {
     const snapshot = await readSnapshot();
@@ -1799,6 +1943,11 @@ const server = createServer(async (req, res) => {
 
     if (pathname === `${BASE_PATH}/api/rating/config`) {
       await handleRatingConfigApi(req, res);
+      return;
+    }
+
+    if (pathname === `${BASE_PATH}/api/rating/check`) {
+      await handleRatingCheckApi(req, res);
       return;
     }
 

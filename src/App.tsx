@@ -33,6 +33,12 @@ interface Toast {
 const MODAL_IDS = new Set(MENU_ITEMS.filter(isModalItem).map((item) => item.id));
 
 /**
+ * Роли в сообществе, которым показываем вход в админку.
+ * Приходят от клиента ВКонтакте в параметре запуска `vk_viewer_group_role`.
+ */
+const ADMIN_GROUP_ROLES = new Set(['admin', 'editor', 'moder']);
+
+/**
  * Админка содержимого открывается по адресу `<base>/admin/content/edit`
  * (в опубликованной версии — `/worldmenu/admin/content/edit`).
  */
@@ -425,12 +431,21 @@ export const App = () => {
   // ссылку на редактор, чтобы его можно было открыть внутри ВК и получить
   // пользовательский токен для рейтинга через VK Bridge.
   useEffect(() => {
-    // В части клиентов ВК роль пользователя в сообществе не передаётся,
-    // поэтому иконку настроек показываем всем внутри ВК. Доступа это не
-    // даёт: редактор закрыт паролем, который проверяется на сервере,
-    // а все привилегированные запросы без пароля отклоняются.
     void getLaunchParams().then((params) => {
-      setCanOpenAdmin(isVkEmbedded() || Boolean(params.appId));
+      const embedded = isVkEmbedded() || Boolean(params.appId);
+
+      // Вне ВК (обычный браузер) иконка остаётся: редактор всё равно
+      // закрыт паролем, который проверяется на сервере.
+      if (!embedded) {
+        setCanOpenAdmin(true);
+        return;
+      }
+
+      // Внутри ВК показываем шестерёнку только руководству сообщества.
+      // Роль приходит от клиента ВКонтакте в параметре vk_viewer_group_role.
+      setCanOpenAdmin(
+        params.groupRole !== null && ADMIN_GROUP_ROLES.has(params.groupRole),
+      );
     });
   }, []);
 
