@@ -505,15 +505,33 @@ export const saveRatingGroupId = async (
   return { ok: true };
 };
 
+/**
+ * Что за токен используется для чтения статистики.
+ *
+ * `community` — ключ сообщества: VK не разрешает ему `wall.get`
+ * (ошибка 27), правами это не исправляется. Нужен `user` или `service`.
+ */
+export type RatingTokenKind =
+  | 'user'
+  | 'service'
+  | 'community'
+  | 'invalid'
+  | 'no-access'
+  | 'unknown'
+  | null;
+
 /** Результат диагностики доступа к статистике сообщества. */
 export interface RatingCheckResult {
   tokenConfigured: boolean;
   tokenSource: RatingTokenSource;
+  tokenKind: RatingTokenKind;
   groupId: number | null;
   groupIdSource: RatingTokenSource;
   groupName: string | null;
   wallCount: number | null;
   error: string | null;
+  /** Готовая подсказка от сервера: что именно сделать. */
+  hint: string | null;
 }
 
 /**
@@ -546,15 +564,31 @@ export const checkRatingAccess = async (
     .catch(() => null)) as {
     tokenConfigured?: unknown;
     tokenSource?: unknown;
+    tokenKind?: unknown;
     groupId?: unknown;
     groupIdSource?: unknown;
     groupName?: unknown;
     wallCount?: unknown;
     error?: unknown;
+    hint?: unknown;
   } | null;
 
   const toSource = (value: unknown): RatingTokenSource =>
     value === 'env' || value === 'file' ? value : null;
+
+  const tokenKinds: ReadonlyArray<Exclude<RatingTokenKind, null>> = [
+    'user',
+    'service',
+    'community',
+    'invalid',
+    'no-access',
+    'unknown',
+  ];
+  const toTokenKind = (value: unknown): RatingTokenKind =>
+    typeof value === 'string' &&
+    tokenKinds.includes(value as Exclude<RatingTokenKind, null>)
+      ? (value as Exclude<RatingTokenKind, null>)
+      : null;
 
   const groupId = Number(data?.groupId);
   const wallCount = Number(data?.wallCount);
@@ -562,6 +596,7 @@ export const checkRatingAccess = async (
   return {
     tokenConfigured: Boolean(data?.tokenConfigured),
     tokenSource: toSource(data?.tokenSource),
+    tokenKind: toTokenKind(data?.tokenKind),
     groupId: Number.isInteger(groupId) && groupId > 0 ? groupId : null,
     groupIdSource: toSource(data?.groupIdSource),
     groupName:
@@ -571,6 +606,7 @@ export const checkRatingAccess = async (
     wallCount:
       Number.isInteger(wallCount) && wallCount >= 0 ? wallCount : null,
     error: typeof data?.error === 'string' && data.error ? data.error : null,
+    hint: typeof data?.hint === 'string' && data.hint ? data.hint : null,
   };
 };
 

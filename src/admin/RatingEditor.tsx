@@ -15,11 +15,25 @@ import {
   saveRatingSettings,
   saveRatingToken,
 } from '../data/remoteContent';
-import type { RatingCheckResult, RatingTokenStatus } from '../data/remoteContent';
+import type {
+  RatingCheckResult,
+  RatingTokenKind,
+  RatingTokenStatus,
+} from '../data/remoteContent';
 import { getLaunchParams, getUserAccessToken } from '../vkBridge';
 import { Field, TextInput } from './AdminFields';
 
 type Status = { kind: 'ok' | 'error'; text: string };
+
+/** Человеческое описание типа токена для диагностики. */
+const TOKEN_KIND_LABELS: Record<NonNullable<RatingTokenKind>, string> = {
+  user: 'пользовательский — подходит',
+  service: 'сервисный ключ приложения — подходит',
+  community: 'ключ сообщества — не подходит для стены',
+  invalid: 'недействительный или истёкший',
+  'no-access': 'нет доступа к стене сообщества',
+  unknown: 'не удалось определить',
+};
 
 type WeightsDraft = Record<keyof RatingWeights, string>;
 
@@ -289,7 +303,10 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
 
     setTokenMessage(
       result.error
-        ? { kind: 'error', text: `Проверка доступа: ${result.error}` }
+        ? {
+            kind: 'error',
+            text: `Проверка доступа: ${result.error}${result.hint ?? ''}`,
+          }
         : {
             kind: 'ok',
             text: 'Доступ к статистике работает — рейтинг можно обновлять.',
@@ -348,13 +365,23 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
 
   const snapshot = published.snapshot;
 
+  /** Токен есть и им действительно можно читать стену. */
+  const tokenUsable =
+    Boolean(tokenStatus?.configured) &&
+    checkResult?.tokenKind !== 'community' &&
+    checkResult?.tokenKind !== 'invalid' &&
+    checkResult?.tokenKind !== 'no-access';
+
   const tokenLabel =
     tokenStatus === null
       ? 'Статус доступа не удалось получить (сервер недоступен).'
       : tokenStatus.configured
-        ? tokenStatus.source === 'env'
-          ? 'Токен задан переменной окружения VK_RATING_TOKEN.'
-          : 'Пользовательский токен получен через ВКонтакте.'
+        ? checkResult?.tokenKind === 'community'
+          ? 'Сохранён ключ сообщества — VK не разрешает ему читать стену. ' +
+            'Нужен пользовательский токен или сервисный ключ.'
+          : tokenStatus.source === 'env'
+            ? 'Токен задан переменной окружения VK_RATING_TOKEN.'
+            : 'Токен сохранён на сервере.'
         : 'Доступ к статистике не настроен.';
 
   return (
@@ -380,7 +407,7 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
         <div className="admin-rating-token">
           <span
             className={
-              tokenStatus?.configured
+              tokenUsable
                 ? 'admin-rating-token__state admin-rating-token__state--ok'
                 : 'admin-rating-token__state'
             }
@@ -433,7 +460,9 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
             Подойдёт сервисный ключ доступа приложения (dev.vk.com →
             «Мои приложения» → приложение → «Настройки» → «Сервисный ключ
             доступа») или пользовательский токен с правом wall. Для опросов
-            может понадобиться сервисный ключ.
+            может понадобиться сервисный ключ. Ключ сообщества (community
+            token) не подойдёт: VK возвращает ошибку 27 на wall.get при любых
+            правах ключа — сервер отклонит его при сохранении.
           </p>
           <div className="admin-rating-manual__row">
             <TextInput
@@ -508,9 +537,17 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
                 Постов на стене:{' '}
                 {checkResult.wallCount === null ? '—' : checkResult.wallCount}
               </li>
+              {checkResult.tokenKind ? (
+                <li>Тип токена: {TOKEN_KIND_LABELS[checkResult.tokenKind]}</li>
+              ) : null}
               {checkResult.error ? (
                 <li className="admin-rating-check__error">
                   Ошибка: {checkResult.error}
+                </li>
+              ) : null}
+              {checkResult.hint ? (
+                <li className="admin-rating-check__error">
+                  Что делать: {checkResult.hint.trim()}
                 </li>
               ) : null}
             </ul>

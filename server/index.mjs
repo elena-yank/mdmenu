@@ -1072,19 +1072,12 @@ const vkThrottle = async () => {
   lastVkCallAt = Date.now();
 };
 
-/** Вызов метода VK API с повтором при лимите запросов. */
-const callVk = async (method, params, attempt = 0) => {
+/**
+ * Вызов метода VK API конкретным токеном с повтором при лимите запросов.
+ * Токен передаётся явно: это нужно, чтобы проверить новый ключ до сохранения.
+ */
+const callVkWithToken = async (token, method, params, attempt = 0) => {
   await vkThrottle();
-
-  const token = await ensureRatingToken();
-  if (!token) {
-    const error = new Error(
-      'Не задан токен для чтения статистики. Получите доступ в админке ' +
-        'или задайте VK_RATING_TOKEN.',
-    );
-    error.status = 400;
-    throw error;
-  }
 
   const body = new URLSearchParams({
     ...params,
@@ -1104,16 +1097,103 @@ const callVk = async (method, params, attempt = 0) => {
       await new Promise((resolveWait) =>
         setTimeout(resolveWait, 600 * (attempt + 1)),
       );
-      return callVk(method, params, attempt + 1);
+      return callVkWithToken(token, method, params, attempt + 1);
     }
     const error = new Error(
       payload.error.error_msg ?? `${method}: ошибка VK API`,
     );
     error.code = payload.error.error_code;
+    error.method = method;
     throw error;
   }
 
   return payload.response;
+};
+
+/** Вызов метода VK API токеном для чтения статистики. */
+const callVk = async (method, params) => {
+  const token = await ensureRatingToken();
+  if (!token) {
+    const error = new Error(
+      'Не задан токен для чтения статистики. Получите доступ в админке ' +
+        'или задайте VK_RATING_TOKEN.',
+    );
+    error.status = 400;
+    throw error;
+  }
+
+  return callVkWithToken(token, method, params);
+};
+
+/**
+ * Понятная подсказка к коду ошибки VK API.
+ *
+ * Главная причина проблем с рейтингом — ключ сообщества: VK не разрешает
+ * `wall.get`, `likes.getList`, `wall.getComments` и `polls.getVoters` с
+ * авторизацией сообщества (ошибка 27), сколько бы прав ни было у ключа.
+ * Правами это не лечится — нужен пользовательский токен или сервисный ключ.
+ */
+const vkAccessHint = (error) => {
+  switch (error?.code) {
+    case 5:
+      return (
+        ' Токен недействителен или истёк — получите доступ заново в админке ' +
+        'или вставьте новый сервисный ключ.'
+      );
+    case 27:
+      return (
+        ' Это ключ сообщества (community token): VK принципиально запрещает ' +
+        'wall.get с авторизацией сообщества, права «стена» тут не помогают. ' +
+        'Нужен пользовательский токен — кнопка «Получить доступ через ' +
+        'ВКонтакте» в админке, открытой внутри ВК, — либо сервисный ключ ' +
+        'приложения (dev.vk.com → «Настройки» → «Сервисный ключ доступа»).'
+      );
+    case 15:
+      return (
+        ' Нет доступа к стене: сообщество закрытое либо у токена нет прав. ' +
+        'Нужен пользовательский токен администратора или участника сообщества.'
+      );
+    case 7:
+      return ' Нет прав на это действие — проверьте права токена.';
+    case 100:
+      return ' Неверные параметры запроса — проверьте ID сообщества.';
+    default:
+      return '';
+  }
+};
+
+/**
+ * Тип токена по ответу VK: пользовательский, сообщества, сервисный.
+ * Нужен, чтобы объяснить администратору, почему токен не читает стену.
+ */
+const detectTokenKind = async () => {
+  // `users.get` без параметров отвечает только пользовательскому токену.
+  try {
+    const me = await callVk('users.get', {});
+    if (Array.isArray(me) && me.length > 0) {
+      return 'user';
+    }
+  } catch {
+    // не пользовательский токен — проверим стену
+  }
+
+  const groupId = await ensureRatingGroupId();
+  if (groupId) {
+    try {
+      await callVk('wall.get', { owner_id: -groupId, count: 1, filter: 'all' });
+      // Читает стену, но не пользовательский — значит, сервисный ключ.
+      return 'service';
+    } catch (error) {
+      if (error?.code === 27) {
+        return 'community';
+      }
+      if (error?.code === 5) {
+        return 'invalid';
+      }
+    }
+  }
+
+  return 'unknown';
 };
 
 /** Посты сообщества, опубликованные не раньше `since`. */
@@ -1326,21 +1406,13 @@ const computeRating = async (period, weights, custom) => {
   try {
     posts = await fetchVkPosts(groupId, since);
   } catch (error) {
-    const hint =
-      error?.code === 5
-        ? ' Токен недействителен или истёк — получите доступ заново в админке.'
-        : error?.code === 27
-          ? ' Ключ сообщества не может читать стену (VK запрещает wall.get ' +
-            'для group auth). Получите доступ через ВКонтакте в «Настройках ' +
-            'рейтинга» или задайте сервисный/пользовательский токен.'
-          : error?.code === 15
-            ? ' Нет доступа: проверьте права токена (wall, likes, polls).'
-            : '';
+    const hint = vkAccessHint(error);
     const reason = String(error.message ?? '').replace(/[.\s]+$/, '');
     const wrapped = new Error(
       `Не удалось прочитать посты сообщества: ${reason}.${hint}`,
     );
-    wrapped.status = 502;
+    // Ошибка ключа сообщества — это ошибка настройки, а не сбой VK.
+    wrapped.status = error?.code === 27 || error?.code === 5 ? 400 : 502;
     throw wrapped;
   }
 
@@ -1603,6 +1675,39 @@ const handleRatingTokenApi = async (req, res) => {
     // доступа через ВК он известен из параметров запуска).
     const groupId = normalizeGroupId(parsed?.groupId);
 
+    // Проверяем токен ДО сохранения. Ключ сообщества VK не пускает к стене
+    // (ошибка 27), и лучше сказать об этом сразу, чем после «Обновить виджет».
+    const checkGroupId = groupId || (await ensureRatingGroupId());
+    if (checkGroupId) {
+      try {
+        await callVkWithToken(token, 'wall.get', {
+          owner_id: -checkGroupId,
+          count: 1,
+          filter: 'all',
+        });
+      } catch (error) {
+        // 27 — ключ сообщества, 5 — токен недействителен, 15 — нет доступа
+        // к стене. Это окончательные причины, сохранение не поможет.
+        if (error?.code === 27 || error?.code === 5 || error?.code === 15) {
+          const tokenKind =
+            error.code === 27
+              ? 'community'
+              : error.code === 5
+                ? 'invalid'
+                : 'no-access';
+          const reason = String(error.message ?? '').replace(/[.\s]+$/, '');
+          sendJson(res, 400, {
+            error: `Токен не подходит для чтения стены: ${reason}.` +
+              vkAccessHint(error),
+            tokenKind,
+          });
+          return;
+        }
+        // Сетевые сбои, лимиты и прочие ошибки не мешают сохранить токен:
+        // настоящую проверку администратор увидит в «Проверить доступ».
+      }
+    }
+
     try {
       await saveRatingToken(token);
       if (groupId) {
@@ -1705,11 +1810,14 @@ const handleRatingCheckApi = async (req, res) => {
   const result = {
     tokenConfigured: Boolean(token),
     tokenSource: ratingTokenSource,
+    // 'user' | 'service' | 'community' | 'invalid' | 'no-access' | 'unknown'
+    tokenKind: null,
     groupId: groupId || null,
     groupIdSource: ratingGroupIdSource,
     groupName: null,
     wallCount: null,
     error: null,
+    hint: null,
   };
 
   if (!token) {
@@ -1734,6 +1842,10 @@ const handleRatingCheckApi = async (req, res) => {
     result.groupName = info?.name ?? null;
   } catch (error) {
     result.error = `groups.getById: ${error.message}`;
+    result.hint = vkAccessHint(error) || null;
+    if (error?.code === 5) {
+      result.tokenKind = 'invalid';
+    }
     sendJson(res, 200, result);
     return;
   }
@@ -1745,8 +1857,19 @@ const handleRatingCheckApi = async (req, res) => {
       filter: 'all',
     });
     result.wallCount = Number(wall?.count) || 0;
+    // Стена читается: уточняем, пользовательский это токен или сервисный.
+    result.tokenKind = await detectTokenKind();
   } catch (error) {
     result.error = `wall.get: ${error.message}`;
+    result.hint = vkAccessHint(error) || null;
+    result.tokenKind =
+      error?.code === 27
+        ? 'community'
+        : error?.code === 5
+          ? 'invalid'
+          : error?.code === 15
+            ? 'no-access'
+            : 'unknown';
   }
 
   sendJson(res, 200, result);
