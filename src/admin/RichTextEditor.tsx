@@ -171,9 +171,32 @@ export const RichTextEditor = ({
   };
 
   /**
-   * Убирает ссылку, которая после превращения текста в список обернула
-   * весь пункт целиком. Иначе каждый пункт списка становится ссылкой.
-   * Ссылки внутри пункта (часть текста) остаются нетронутыми.
+   * Ссылка без адреса (или ведущая на текущую страницу) появляется
+   * случайно: браузер делает из неё ссылку на эту же страницу. Настоящие
+   * ссылки, которые администратор задал сам, не трогаем.
+   */
+  const isAccidentalLink = (link: Element): boolean => {
+    const href = (link.getAttribute('href') ?? '').trim();
+    if (!href) {
+      return true;
+    }
+    try {
+      const target = new URL(href, window.location.href);
+      const current = new URL(window.location.href);
+      return (
+        target.origin === current.origin &&
+        target.pathname === current.pathname &&
+        target.search === current.search
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  /**
+   * Убирает случайную ссылку, которая после превращения текста в список
+   * обернула весь пункт целиком. Настоящие ссылки внутри пункта
+   * (часть текста) остаются нетронутыми.
    */
   const unwrapListItemLinks = (): boolean => {
     const editor = editorRef.current;
@@ -188,7 +211,7 @@ export const RichTextEditor = ({
       }
       const linkText = (link.textContent ?? '').replace(/\s+/g, ' ').trim();
       const itemText = (item.textContent ?? '').replace(/\s+/g, ' ').trim();
-      if (linkText && linkText === itemText) {
+      if (linkText && linkText === itemText && isAccidentalLink(link)) {
         link.replaceWith(...Array.from(link.childNodes));
         changed = true;
       }

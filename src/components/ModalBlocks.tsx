@@ -4,6 +4,7 @@ import type {
   BlockStyle,
   InlineNode,
   ModalBlock,
+  SectionContent,
   SectionImage,
   SectionNode,
 } from '../data/menu';
@@ -52,15 +53,20 @@ const AttachmentsView = ({ items }: { items: Attachment[] }) => (
   <ul className="modal-attachments">
     {items.map((file) => (
       <li key={file.id} className="modal-attachment">
-        <a
-          className="modal-attachment__link"
-          href={file.url}
-          download={file.name}
-          target="_blank"
-          rel="noreferrer"
-        >
-          📎 {file.name}
-        </a>
+        {file.url ? (
+          <a
+            className="modal-attachment__link"
+            href={file.url}
+            download={file.name}
+            target="_blank"
+            rel="noreferrer"
+          >
+            📎 {file.name}
+          </a>
+        ) : (
+          // Без адреса файл не должен становиться ссылкой на текущую страницу.
+          <span className="modal-attachment__link">📎 {file.name}</span>
+        )}
         {file.size ? (
           <span className="modal-attachment__size">{formatSize(file.size)}</span>
         ) : null}
@@ -99,6 +105,53 @@ const SectionImageView = ({ image }: { image: SectionImage }) => {
   );
 };
 
+/** Пункт списка с сохранённым форматированием. */
+const SectionListItem = ({
+  text,
+  html,
+}: {
+  text: string;
+  html?: string;
+}) =>
+  html ? (
+    <li dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }} />
+  ) : (
+    <li>{text}</li>
+  );
+
+/** Абзацы и списки раздела в том порядке, в котором их набрали. */
+const SectionContentView = ({ content }: { content: SectionContent[] }) => (
+  <div className="modal-section__content">
+    {content.map((block, index) => {
+      if (block.type === 'text') {
+        return block.html ? (
+          <p
+            key={index}
+            className="modal-section__text"
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.html) }}
+          />
+        ) : (
+          <p key={index} className="modal-section__text">
+            {block.text}
+          </p>
+        );
+      }
+      const items = block.items.map((item, itemIndex) => (
+        <SectionListItem
+          key={itemIndex}
+          text={item}
+          html={block.itemsHtml?.[itemIndex]}
+        />
+      ));
+      return block.ordered ? (
+        <ol key={index}>{items}</ol>
+      ) : (
+        <ul key={index}>{items}</ul>
+      );
+    })}
+  </div>
+);
+
 /**
  * Вложенный раздел «Придиры»: строка-заголовок раскрывает содержимое —
  * подразделы, таблицу «два изображения в ряд + текст под ними» и файлы.
@@ -107,6 +160,7 @@ const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
   const hasContent =
     Boolean(node.text) ||
     Boolean(node.textHtml) ||
+    Boolean(node.content?.length) ||
     Boolean(node.images?.length) ||
     Boolean(node.children?.length) ||
     Boolean(node.rows?.length) ||
@@ -129,7 +183,9 @@ const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
       </summary>
       {hasContent ? (
         <div className="modal-section__body">
-          {node.textHtml ? (
+          {node.content && node.content.length > 0 ? (
+            <SectionContentView content={node.content} />
+          ) : node.textHtml ? (
             <p
               className="modal-section__text"
               dangerouslySetInnerHTML={{

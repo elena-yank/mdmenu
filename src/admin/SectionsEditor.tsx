@@ -1,4 +1,9 @@
-import type { SectionImage, SectionNode, SectionRow } from '../data/menu';
+import type {
+  SectionContent,
+  SectionImage,
+  SectionNode,
+  SectionRow,
+} from '../data/menu';
 import {
   ImageField,
   TextArea,
@@ -25,6 +30,25 @@ const cloneSectionRow = (row: SectionRow): SectionRow => ({
   left: { ...row.left },
   right: row.right ? { ...row.right } : undefined,
 });
+
+/**
+ * Обновляет текст раздела, не теряя списки, сохранённые из визуального
+ * редактора: списки остаются на месте, текст заменяется одним абзацем.
+ */
+const textPatch = (node: SectionNode, value: string): Partial<SectionNode> => {
+  const content = node.content;
+  if (!content || !content.some((block) => block.type === 'list')) {
+    return { text: value, textHtml: undefined };
+  }
+  const lists = content.filter(
+    (block): block is Extract<SectionContent, { type: 'list' }> =>
+      block.type === 'list',
+  );
+  const nextContent: SectionContent[] = value.trim()
+    ? [{ type: 'text', text: value }, ...lists]
+    : lists;
+  return { text: value, textHtml: undefined, content: nextContent };
+};
 
 interface SectionNodeEditorProps {
   node: SectionNode;
@@ -334,10 +358,16 @@ const SectionNodeEditor = ({
       />
       <TextArea
         value={node.text ?? ''}
-        onChange={(value) => update({ text: value, textHtml: undefined })}
+        onChange={(value) => update(textPatch(node, value))}
         placeholder="Текст под заголовком (необязательно)"
         rows={2}
       />
+      {node.content && node.content.some((block) => block.type === 'list') ? (
+        <p className="admin-hint">
+          В разделе есть список из визуального редактора — он сохранится, а
+          текст выше будет показан перед ним.
+        </p>
+      ) : null}
 
       <div className="admin-section-node__actions">
         <button

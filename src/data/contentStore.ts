@@ -1,6 +1,11 @@
 import { useSyncExternalStore } from 'react';
 import { MENU_ITEMS, isModalItem } from './menu';
-import type { ModalBlock, ModalMenuItem } from './menu';
+import type {
+  Attachment,
+  ModalBlock,
+  ModalMenuItem,
+  SectionNode,
+} from './menu';
 
 /**
  * Окна, содержимое которых можно редактировать в админке.
@@ -54,6 +59,71 @@ const findModal = (id: EditableModalId): ModalMenuItem | undefined => {
   return item && isModalItem(item) ? item : undefined;
 };
 
+/**
+ * Делит «прикреплённые файлы» на настоящие файлы (со ссылкой) и пункты,
+ * у которых адреса нет. Вторые раньше ошибочно появлялись из обычных
+ * списков и превращались в ссылки на текущую страницу.
+ */
+const splitAttachments = (
+  items: Attachment[],
+): { keep: Attachment[]; names: string[] } => {
+  const keep: Attachment[] = [];
+  const names: string[] = [];
+  for (const file of items) {
+    const name = (file.name ?? '').trim();
+    const url = (file.url ?? '').trim();
+    if (!url && name) {
+      names.push(name);
+    } else if (name || url) {
+      keep.push(file);
+    }
+  }
+  return { keep, names };
+};
+
+/** Чинит старые сохранённые данные внутри раздела. */
+const migrateSection = (node: SectionNode): SectionNode => {
+  const next: SectionNode = { ...node };
+  if (node.children) {
+    next.children = node.children.map(migrateSection);
+  }
+
+  const attachments = node.attachments;
+  if (!attachments || attachments.length === 0) {
+    return next;
+  }
+
+  const { keep, names } = splitAttachments(attachments);
+  next.attachments = keep.length > 0 ? keep : undefined;
+  if (names.length > 0) {
+    next.content = [...(node.content ?? []), { type: 'list', items: names }];
+  }
+  return next;
+};
+
+/** Применяет миграцию к блокy «Разделы» и вложенным подразделам. */
+const migrateBlock = (block: ModalBlock): ModalBlock[] => {
+  if (block.type === 'sections') {
+    return [{ ...block, items: block.items.map(migrateSection) }];
+  }
+  if (block.type === 'attachments') {
+    const { keep, names } = splitAttachments(block.items);
+    const result: ModalBlock[] = [];
+    if (keep.length > 0) {
+      result.push({ ...block, items: keep });
+    }
+    if (names.length > 0) {
+      result.push({
+        type: 'list',
+        items: names,
+        ...(block.style ? { style: block.style } : {}),
+      });
+    }
+    return result;
+  }
+  return [block];
+};
+
 /** Содержимое по умолчанию — то, что описано в `src/data/menu.ts`. */
 export const buildDefaultContent = (): ContentMap => {
   const result = {} as ContentMap;
@@ -91,9 +161,11 @@ export const normalizeContent = (raw: unknown): ContentMap => {
           typeof entry.closeLabel === 'string'
             ? entry.closeLabel
             : defaults[id].closeLabel,
-        blocks: Array.isArray(entry.blocks)
-          ? deepClone(entry.blocks)
-          : defaults[id].blocks,
+        blocks: (
+          Array.isArray(entry.blocks)
+            ? deepClone(entry.blocks)
+            : defaults[id].blocks
+        ).flatMap(migrateBlock),
       };
     } else {
       result[id] = defaults[id];

@@ -650,6 +650,36 @@ a.modal-contact__value:hover {
   white-space: pre-line;
 }
 
+/* Абзацы и обычные списки внутри раздела. */
+.modal-section__content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.modal-section__content p {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.modal-section__content ul,
+.modal-section__content ol {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.modal-section__content ul {
+  list-style: disc;
+}
+
+.modal-section__content ol {
+  list-style: decimal;
+}
+
+.modal-section__content li + li {
+  margin-top: 4px;
+}
+
 .modal-section__table {
   display: flex;
   flex-direction: column;

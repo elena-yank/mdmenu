@@ -3,6 +3,7 @@ import type {
   BlockStyle,
   InlineNode,
   ModalBlock,
+  SectionContent,
   SectionImage,
   SectionNode,
   SectionRow,
@@ -398,10 +399,14 @@ const attachmentsToHtml = (items: Attachment[]): string => {
     return '';
   }
   const lines = items
-    .map(
-      (file) =>
-        `<li>📎 <a href="${escapeHtml(file.url)}" target="_blank" rel="noreferrer">${escapeHtml(file.name)}</a></li>`,
-    )
+    .map((file) => {
+      const name = escapeHtml(file.name);
+      // Без адреса файл не должен превращаться в ссылку на текущую страницу.
+      const label = file.url
+        ? `<a href="${escapeHtml(file.url)}" target="_blank" rel="noreferrer">${name}</a>`
+        : name;
+      return `<li>📎 ${label}</li>`;
+    })
     .join('');
   return `<ul>${lines}</ul>`;
 };
@@ -415,6 +420,24 @@ const sectionCellToHtml = (image: SectionImage): string => {
     return '';
   }
   return imageToHtml(image.src, image.alt, image.caption, image.href);
+};
+
+/** Превращает абзац или список раздела в HTML. */
+const sectionContentToHtml = (block: SectionContent): string => {
+  if (block.type === 'text') {
+    const html = block.html ?? multilineToHtml(block.text);
+    return html ? `<p>${html}</p>` : '';
+  }
+  const items = block.items
+    .map((item, index) => {
+      const html = block.itemsHtml?.[index] ?? escapeHtml(item);
+      return `<li>${html}</li>`;
+    })
+    .join('');
+  if (!items) {
+    return '';
+  }
+  return block.ordered ? `<ol>${items}</ol>` : `<ul>${items}</ul>`;
 };
 
 const sectionToHtml = (node: SectionNode): string => {
@@ -433,10 +456,18 @@ const sectionToHtml = (node: SectionNode): string => {
   const children = (node.children ?? []).map(sectionToHtml).join('');
   const nodeTextContent =
     node.textHtml ?? (node.text ? multilineToHtml(node.text) : '');
-  const text = nodeTextContent ? `<p>${nodeTextContent}</p>` : '';
+  // Если содержимое раздела сохранено по порядку (текст и списки),
+  // используем его: так обычный список остаётся списком, а текст
+  // до и после него не меняется местами.
+  const content =
+    node.content && node.content.length > 0
+      ? node.content.map(sectionContentToHtml).join('')
+      : nodeTextContent
+        ? `<p>${nodeTextContent}</p>`
+        : '';
   const files = node.attachments ? attachmentsToHtml(node.attachments) : '';
   const summary = node.titleHtml ?? escapeHtml(node.title);
-  return `<details><summary>${summary}</summary><div>${text}${images}${rows}${children}${files}</div></details>`;
+  return `<details><summary>${summary}</summary><div>${content}${images}${rows}${children}${files}</div></details>`;
 };
 
 const blockToHtml = (block: ModalBlock): string => {
@@ -635,31 +666,79 @@ const parseSection = (details: Element): SectionNode => {
     return node;
   }
 
-  for (const child of Array.from(body.children)) {
+  // Содержимое в порядке следования: абзацы и обычные списки. Это нужно,
+  // чтобы список не превращался в «прикреплённые файлы», а текст до и
+  // после него не терялся и не менялся местами.
+  const content: SectionContent[] = [];
+
+  const addText = (text: string, html?: string) => {
+    if (!text) {
+      return;
+    }
+    const block: SectionContent = html
+      ? { type: 'text', text, html }
+      : { type: 'text', text };
+    content.push(block);
+    node.text = node.text ? `${node.text}\n${text}` : text;
+    // Форматирование (жирный, курсив, ссылки) сохраняем отдельно:
+    // в поле `text` остаётся чистый текст для редактора блоков.
+    if (html) {
+      node.textHtml = node.textHtml ? `${node.textHtml}<br>${html}` : html;
+    }
+  };
+
+  const addList = (list: Element) => {
+    const items = Array.from(list.children).filter(
+      (entry) => entry.tagName.toLowerCase() === 'li',
+    );
+    if (items.length === 0) {
+      return;
+    }
+    const markup = items.some((item) => hasInlineMarkup(item));
+    const block: SectionContent = {
+      type: 'list',
+      items: items.map((item) => nodeText(item).trim()),
+      ...(list.tagName.toLowerCase() === 'ol' ? { ordered: true } : {}),
+      ...(markup ? { itemsHtml: items.map((item) => item.innerHTML) } : {}),
+    };
+    content.push(block);
+  };
+
+  // Прикреплённые файлы отличаются от обычного списка: у каждого пункта
+  // есть ссылка и значок 📎. Остальные списки сохраняем как списки.
+  const addListOrFiles = (list: Element) => {
+    if (looksLikeAttachments(list)) {
+      const items = parseAttachments(list);
+      if (items.length > 0) {
+        node.attachments = [...(node.attachments ?? []), ...items];
+      }
+      return;
+    }
+    addList(list);
+  };
+
+  // Обычно содержимое раздела лежит в <div>, но редактор иногда оставляет
+  // список или абзац прямо внутри <details> — это тоже обрабатываем.
+  const bodyTag = body.tagName.toLowerCase();
+  const bodyChildren = ['ul', 'ol', 'p', 'figure'].includes(bodyTag)
+    ? [body]
+    : Array.from(body.children);
+
+  for (const child of bodyChildren) {
     const tag = child.tagName.toLowerCase();
     if (tag === 'details') {
       (node.children ??= []).push(parseSection(child));
       continue;
     }
     if (tag === 'ul' || tag === 'ol') {
-      const items = parseAttachments(child);
-      if (items.length > 0) {
-        node.attachments = items;
-      }
+      addListOrFiles(child);
       continue;
     }
     if (tag === 'p') {
-      const text = nodeText(child).trim();
-      if (text) {
-        node.text = node.text ? `${node.text}\n${text}` : text;
-      }
-      // Форматирование (жирный, курсив, ссылки) сохраняем отдельно:
-      // в поле `text` остаётся чистый текст для редактора блоков.
-      if (hasInlineMarkup(child)) {
-        node.textHtml = node.textHtml
-          ? `${node.textHtml}<br>${child.innerHTML}`
-          : child.innerHTML;
-      }
+      addText(
+        nodeText(child).trim(),
+        hasInlineMarkup(child) ? child.innerHTML : undefined,
+      );
       continue;
     }
     if (tag === 'figure') {
@@ -670,18 +749,26 @@ const parseSection = (details: Element): SectionNode => {
       continue;
     }
     if (tag !== 'div') {
+      const text = nodeText(child).trim();
+      if (text) {
+        addText(text);
+      }
       continue;
     }
+
     const figures = Array.from(child.children).filter(
       (entry) => entry.tagName.toLowerCase() === 'figure',
     );
-    const textElement = Array.from(child.children).find(
+    const paragraphs = Array.from(child.children).filter(
       (entry) => entry.tagName.toLowerCase() === 'p',
     );
     const nestedSections = Array.from(child.children).filter(
       (entry) => entry.tagName.toLowerCase() === 'details',
     );
-    if (nestedSections.length > 0 && figures.length === 0) {
+    const hasLists = Array.from(child.children).some((entry) =>
+      ['ul', 'ol'].includes(entry.tagName.toLowerCase()),
+    );
+    if (nestedSections.length > 0 && figures.length === 0 && !hasLists) {
       for (const entry of nestedSections) {
         (node.children ??= []).push(parseSection(entry));
       }
@@ -689,34 +776,85 @@ const parseSection = (details: Element): SectionNode => {
     }
     if (
       figures.length > 0 ||
-      textElement ||
+      paragraphs.length > 0 ||
       child.children.length === 0
     ) {
       const images = figures
         .map(parseSectionImage)
         .filter((image): image is SectionImage => image !== null);
-      const row: SectionRow = {
-        id: createId(),
-        left: images[0] ?? { src: '', alt: '' },
-      };
-      if (images[1]) {
-        row.right = images[1];
+      const textElement = paragraphs[0];
+      // Строку таблицы создаём только если в ней есть картинки или она
+      // пустая; иначе это обычный блок текста, и его обработаем ниже.
+      const rowCreated = images.length > 0 || child.children.length === 0;
+      if (rowCreated) {
+        const row: SectionRow = {
+          id: createId(),
+          left: images[0] ?? { src: '', alt: '' },
+        };
+        if (images[1]) {
+          row.right = images[1];
+        }
+        const text = textOf(textElement ?? null);
+        if (text) {
+          row.text = text;
+        }
+        if (textElement && hasInlineMarkup(textElement)) {
+          row.textHtml = textElement.innerHTML;
+        }
+        (node.rows ??= []).push(row);
       }
-      const text = textOf(textElement ?? null);
-      if (text) {
-        row.text = text;
+      // Дополнительные картинки, абзацы и списки внутри того же блока
+      // сохраняем, чтобы содержимое после списка не пропадало.
+      images.slice(2).forEach((image) => (node.images ??= []).push(image));
+      for (const entry of Array.from(child.children)) {
+        const entryTag = entry.tagName.toLowerCase();
+        if ((rowCreated && entry === textElement) || entryTag === 'figure') {
+          continue;
+        }
+        if (entryTag === 'p') {
+          addText(
+            nodeText(entry).trim(),
+            hasInlineMarkup(entry) ? entry.innerHTML : undefined,
+          );
+        } else if (entryTag === 'ul' || entryTag === 'ol') {
+          addListOrFiles(entry);
+        } else if (entryTag === 'details') {
+          (node.children ??= []).push(parseSection(entry));
+        } else {
+          const entryText = nodeText(entry).trim();
+          if (entryText) {
+            addText(entryText);
+          }
+        }
       }
-      if (textElement && hasInlineMarkup(textElement)) {
-        row.textHtml = textElement.innerHTML;
-      }
-      (node.rows ??= []).push(row);
       continue;
     }
-    // Неизвестный блок внутри раздела — сохраняем его текст.
-    const text = nodeText(child).trim();
-    if (text) {
-      node.text = node.text ? `${node.text}\n${text}` : text;
+
+    // Неизвестный блок внутри раздела — сохраняем всё, что в нём есть.
+    for (const entry of Array.from(child.children)) {
+      const entryTag = entry.tagName.toLowerCase();
+      if (entryTag === 'details') {
+        (node.children ??= []).push(parseSection(entry));
+      } else if (entryTag === 'ul' || entryTag === 'ol') {
+        addListOrFiles(entry);
+      } else if (entryTag === 'p') {
+        addText(
+          nodeText(entry).trim(),
+          hasInlineMarkup(entry) ? entry.innerHTML : undefined,
+        );
+      } else {
+        const entryText = nodeText(entry).trim();
+        if (entryText) {
+          addText(entryText);
+        }
+      }
     }
+  }
+
+  // Порядок «текст → список → текст» имеет смысл только если в разделе
+  // есть список; иначе достаточно `text`/`textHtml`.
+  if (content.some((block) => block.type === 'list')) {
+    node.content = content;
   }
   return node;
 };
