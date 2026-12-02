@@ -487,14 +487,18 @@ export const RichTextEditor = ({
 
         <div className="admin-rte__group">
           {tool(
-            '←',
-            'Выровнять по левому краю',
+            'Слева',
+            'Выровнять текст по левому краю',
             () => exec('justifyLeft'),
           )}
-          {tool('↔', 'Выровнять по центру', () => exec('justifyCenter'))}
           {tool(
-            '→',
-            'Выровнять по правому краю',
+            'По центру',
+            'Выровнять текст по центру',
+            () => exec('justifyCenter'),
+          )}
+          {tool(
+            'Справа',
+            'Выровнять текст по правому краю',
             () => exec('justifyRight'),
           )}
         </div>
@@ -686,7 +690,13 @@ export const RichTextEditor = ({
         onKeyDown={handleEditorKeyDown}
         onBlur={() => {
           rememberSelection();
-          emitChange();
+          // Сообщаем об изменении только если содержимое действительно
+          // поменялось: клик по пустому редактору не должен превращать
+          // блоки и разделы в один HTML-блок.
+          const editor = editorRef.current;
+          if (editor && editor.innerHTML !== lastValueRef.current) {
+            emitChange();
+          }
         }}
         onKeyUp={rememberSelection}
         onMouseUp={rememberSelection}

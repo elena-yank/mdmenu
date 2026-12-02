@@ -26,7 +26,7 @@ import {
   publishContent,
 } from '../data/remoteContent';
 import type { StorageInfo } from '../data/remoteContent';
-import { blocksToHtml } from '../data/html';
+import { blocksToHtml, htmlToBlocks } from '../data/html';
 import { ModalBlocks } from '../components/ModalBlocks';
 import { RatingTable } from '../components/RatingTable';
 import { AdminGate } from './AdminGate';
@@ -69,6 +69,12 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
   // текстовом процессоре; можно переключиться на структурные блоки
   // (там же создаются разделы и подразделы со скрывающимися списками).
   const [contentMode, setContentMode] = useState<'visual' | 'blocks'>('visual');
+  // HTML, который пользователь набрал в визуальном редакторе. Храним отдельно
+  // от блоков, чтобы редактор не перезаписывал DOM на каждом нажатии клавиши,
+  // а блоки при этом обновлялись через `htmlToBlocks` без потери структуры.
+  const [visualDrafts, setVisualDrafts] = useState<
+    Partial<Record<EditableModalId, string>>
+  >({});
 
   // Сервер прислал новую версию (например, правки с другого устройства),
   // а несохранённых изменений нет — подхватываем её в черновик.
@@ -76,6 +82,8 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
     if (!dirty) {
       setDraft(clone(published));
       setLinkDraft(clone(publishedLinks));
+      // Серверная версия важнее незавершённого HTML визуального редактора.
+      setVisualDrafts({});
     }
   }, [published, publishedLinks, dirty]);
 
@@ -125,11 +133,17 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
     : null;
   // Если содержимое уже сохранено как единый HTML — берём его как есть,
   // иначе конвертируем структурные блоки, чтобы показать их в редакторе.
-  const activeHtml = active
+  // Незавершённый HTML из визуального редактора имеет приоритет: так
+  // перерисовка блоков не сбрасывает курсор и не «нормализует» разметку.
+  const derivedHtml = active
     ? active.blocks.length === 1 && active.blocks[0].type === 'html'
       ? active.blocks[0].html
       : blocksToHtml(active.blocks)
     : '';
+  const activeHtml =
+    activeModalId && visualDrafts[activeModalId] !== undefined
+      ? visualDrafts[activeModalId]!
+      : derivedHtml;
 
   const updateActive = (updater: (content: ModalContent) => ModalContent) => {
     if (!activeModalId) {
@@ -190,6 +204,7 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
     const links = resetLinks();
     setDraft(clone(content));
     setLinkDraft(clone(links));
+    setVisualDrafts({});
     setDirty(false);
 
     const result = await publishContent(content, links, adminPassword);
@@ -226,6 +241,7 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
           ? (raw as { links?: unknown }).links
           : undefined;
       setLinkDraft(normalizeLinks(linksRaw));
+      setVisualDrafts({});
       setDirty(true);
       setStatus({
         kind: 'ok',
@@ -444,7 +460,22 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
                           ? 'admin-mode-switch__btn admin-mode-switch__btn--active'
                           : 'admin-mode-switch__btn'
                       }
-                      onClick={() => setContentMode('blocks')}
+                      onClick={() => {
+                        // Блоки уже синхронизированы с HTML, поэтому
+                        // подсказку визуального редактора можно забыть:
+                        // при возврате HTML соберётся из актуальных блоков.
+                        if (activeModalId) {
+                          setVisualDrafts((current) => {
+                            if (!(activeModalId in current)) {
+                              return current;
+                            }
+                            const next = { ...current };
+                            delete next[activeModalId];
+                            return next;
+                          });
+                        }
+                        setContentMode('blocks');
+                      }}
                     >
                       Блоки и разделы
                     </button>
@@ -454,12 +485,20 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
                 {contentMode === 'visual' ? (
                   <RichTextEditor
                     value={activeHtml}
-                    onChange={(html) =>
+                    onChange={(html) => {
+                      if (activeModalId) {
+                        setVisualDrafts((current) => ({
+                          ...current,
+                          [activeModalId]: html,
+                        }));
+                      }
+                      // Разбираем HTML обратно в блоки: блок «Разделы» с
+                      // раскрывающимися списками и его настройки сохраняются.
                       updateActive((content) => ({
                         ...content,
-                        blocks: [{ type: 'html', html }],
-                      }))
-                    }
+                        blocks: htmlToBlocks(html),
+                      }));
+                    }}
                     placeholder={`Текст страницы «${active.modalTitle}»…`}
                   />
                 ) : (

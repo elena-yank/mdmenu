@@ -1,4 +1,4 @@
-import type { SectionNode, SectionRow } from '../data/menu';
+import type { SectionImage, SectionNode, SectionRow } from '../data/menu';
 import {
   ImageField,
   TextArea,
@@ -192,6 +192,83 @@ const SectionRowEditor = ({
   );
 };
 
+const SectionImageEditor = ({
+  image,
+  index,
+  total,
+  onChange,
+  onDelete,
+  onMoveUp,
+  onMoveDown,
+}: {
+  image: SectionImage;
+  index: number;
+  total: number;
+  onChange: (image: SectionImage) => void;
+  onDelete: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+}) => (
+  <div className="admin-row">
+    <div className="admin-row__head">
+      <span className="admin-row__badge">
+        Изображение {index + 1} из {total}
+      </span>
+      <div className="admin-row__tools">
+        {onMoveUp ? (
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            onClick={onMoveUp}
+            title="Переместить выше"
+          >
+            ↑
+          </button>
+        ) : null}
+        {onMoveDown ? (
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            onClick={onMoveDown}
+            title="Переместить ниже"
+          >
+            ↓
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="admin-btn admin-btn--ghost admin-btn--small"
+          onClick={onDelete}
+        >
+          Удалить
+        </button>
+      </div>
+    </div>
+
+    <ImageField
+      value={image.src}
+      onChange={(src) => onChange({ ...image, src })}
+      label="Картинка"
+    />
+    <TextInput
+      value={image.alt ?? ''}
+      onChange={(alt) => onChange({ ...image, alt })}
+      placeholder="Alt-текст"
+    />
+    <TextInput
+      value={image.caption ?? ''}
+      onChange={(caption) => onChange({ ...image, caption })}
+      placeholder="Подпись под картинкой"
+    />
+    <TextInput
+      type="url"
+      value={image.href ?? ''}
+      onChange={(href) => onChange({ ...image, href })}
+      placeholder="Ссылка при клике (необязательно)"
+    />
+  </div>
+);
+
 const SectionNodeEditor = ({
   node,
   depth,
@@ -202,6 +279,7 @@ const SectionNodeEditor = ({
 }: SectionNodeEditorProps) => {
   const children = node.children ?? [];
   const rows = node.rows ?? [];
+  const images = node.images ?? [];
   const attachments = node.attachments ?? [];
 
   const update = (patch: Partial<SectionNode>) => onChange({ ...node, ...patch });
@@ -272,6 +350,13 @@ const SectionNodeEditor = ({
         <button
           type="button"
           className="admin-btn admin-btn--small"
+          onClick={() => update({ images: [...images, { src: '', alt: '' }] })}
+        >
+          + Изображение
+        </button>
+        <button
+          type="button"
+          className="admin-btn admin-btn--small"
           onClick={() => update({ rows: [...rows, createSectionRow()] })}
         >
           + Строка таблицы
@@ -291,6 +376,54 @@ const SectionNodeEditor = ({
           + Файл
         </button>
       </div>
+
+      {images.length > 0 ? (
+        <div className="admin-rows">
+          <div className="admin-rows__head">
+            <span className="admin-rows__title">
+              Изображения · {images.length}
+            </span>
+            <button
+              type="button"
+              className="admin-btn admin-btn--small"
+              onClick={() =>
+                update({ images: [...images, { src: '', alt: '' }] })
+              }
+            >
+              + Добавить изображение
+            </button>
+          </div>
+
+          {images.map((image, index) => (
+            <SectionImageEditor
+              key={index}
+              image={image}
+              index={index}
+              total={images.length}
+              onChange={(next) =>
+                update({
+                  images: images.map((item, i) =>
+                    i === index ? next : item,
+                  ),
+                })
+              }
+              onDelete={() =>
+                update({ images: images.filter((_, i) => i !== index) })
+              }
+              onMoveUp={
+                index > 0
+                  ? () => update({ images: swap(images, index, index - 1) })
+                  : undefined
+              }
+              onMoveDown={
+                index < images.length - 1
+                  ? () => update({ images: swap(images, index, index + 1) })
+                  : undefined
+              }
+            />
+          ))}
+        </div>
+      ) : null}
 
       <div className="admin-rows">
         <div className="admin-rows__head">

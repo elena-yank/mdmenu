@@ -99,7 +99,7 @@ export const buildCommunityAppLink = (
  *   нужное модальное окно. Без `group_id` остаётся прямая ссылка с hash.
  */
 const menuItemLink = (appId: number, item: MenuItem, groupId?: number): string => {
-  // Ссылки «Распределение» и «Получить палочку» можно менять в редакторе.
+  // Ссылки «Учебники» и «Получить палочку» можно менять в редакторе.
   const override = getTileLinkOverride(item.id);
 
   if (item.kind === 'link') {

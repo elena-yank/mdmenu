@@ -655,6 +655,16 @@ a.modal-contact__value:hover {
   gap: 12px;
 }
 
+.modal-section__images {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.modal-section__images .modal-section__cell {
+  width: 100%;
+}
+
 .modal-section__row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

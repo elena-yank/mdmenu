@@ -1,9 +1,11 @@
 import type {
   Attachment,
+  BlockStyle,
   InlineNode,
   ModalBlock,
   SectionImage,
   SectionNode,
+  SectionRow,
 } from './menu';
 
 /**
@@ -136,6 +138,8 @@ const ALLOWED_STYLE_PROPS = new Set([
   'font-style',
   'text-decoration',
   'text-align',
+  'padding',
+  'border-radius',
   // Размер и выравнивание картинок из визуального редактора.
   'width',
   'height',
@@ -300,6 +304,48 @@ export const sanitizeHtml = (html: string): string => {
 };
 
 /* ------------------------------------------------------------------ */
+/* Оформление блока → CSS                                              */
+/* ------------------------------------------------------------------ */
+
+/** Превращает оформление блока в строку инлайн-стилей для HTML. */
+export const styleToCssText = (style?: BlockStyle): string => {
+  if (!style) {
+    return '';
+  }
+  const css: string[] = [];
+  if (style.color) {
+    css.push(`color: ${style.color}`);
+  }
+  if (style.backgroundColor) {
+    css.push(`background-color: ${style.backgroundColor}`);
+  }
+  if (style.fontSize) {
+    css.push(`font-size: ${style.fontSize}px`);
+  }
+  if (style.fontWeight) {
+    css.push(`font-weight: ${style.fontWeight}`);
+  }
+  if (style.fontStyle) {
+    css.push(`font-style: ${style.fontStyle}`);
+  }
+  if (style.textAlign) {
+    css.push(`text-align: ${style.textAlign}`);
+  }
+  if (style.padding !== undefined) {
+    css.push(`padding: ${style.padding}px`);
+  }
+  if (style.borderRadius !== undefined) {
+    css.push(`border-radius: ${style.borderRadius}px`);
+  }
+  return css.join('; ');
+};
+
+const styleAttr = (style?: BlockStyle): string => {
+  const css = styleToCssText(style);
+  return css ? ` style="${escapeHtml(css)}"` : '';
+};
+
+/* ------------------------------------------------------------------ */
 /* Структурированные блоки → HTML                                      */
 /* ------------------------------------------------------------------ */
 
@@ -335,6 +381,7 @@ const imageToHtml = (
   alt: string | undefined,
   caption?: string,
   href?: string,
+  style?: BlockStyle,
 ): string => {
   const img = `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt ?? '')}">`;
   const linked = href
@@ -343,7 +390,7 @@ const imageToHtml = (
   const captionHtml = caption
     ? `<figcaption>${escapeHtml(caption)}</figcaption>`
     : '';
-  return `<figure class="modal-image">${linked}${captionHtml}</figure>`;
+  return `<figure class="modal-image"${styleAttr(style)}>${linked}${captionHtml}</figure>`;
 };
 
 const attachmentsToHtml = (items: Attachment[]): string => {
@@ -367,6 +414,9 @@ const sectionCellToHtml = (image: SectionImage): string => {
 };
 
 const sectionToHtml = (node: SectionNode): string => {
+  const images = (node.images ?? [])
+    .map((image) => sectionCellToHtml(image))
+    .join('');
   const rows = (node.rows ?? [])
     .map((row) => {
       const cells = `${sectionCellToHtml(row.left)}${row.right ? sectionCellToHtml(row.right) : ''}`;
@@ -377,60 +427,71 @@ const sectionToHtml = (node: SectionNode): string => {
   const children = (node.children ?? []).map(sectionToHtml).join('');
   const text = node.text ? `<p>${escapeHtml(node.text)}</p>` : '';
   const files = node.attachments ? attachmentsToHtml(node.attachments) : '';
-  return `<details><summary>${escapeHtml(node.title)}</summary><div>${text}${rows}${children}${files}</div></details>`;
+  return `<details><summary>${escapeHtml(node.title)}</summary><div>${text}${images}${rows}${children}${files}</div></details>`;
 };
 
 const blockToHtml = (block: ModalBlock): string => {
   switch (block.type) {
     case 'lead':
-      return `<p class="modal-lead">${escapeHtml(block.value)}</p>`;
+      return `<p class="modal-lead"${styleAttr(block.style)}>${escapeHtml(block.value)}</p>`;
     case 'heading':
-      return `<h2 class="modal-heading">${escapeHtml(block.value)}</h2>`;
+      return `<h2 class="modal-heading"${styleAttr(block.style)}>${escapeHtml(block.value)}</h2>`;
     case 'text':
-      return `<p>${escapeHtml(block.value)}</p>`;
+      return `<p${styleAttr(block.style)}>${escapeHtml(block.value)}</p>`;
     case 'rich':
-      return `<p>${block.parts.map(inlineToHtml).join('')}</p>`;
+      return `<p${styleAttr(block.style)}>${block.parts.map(inlineToHtml).join('')}</p>`;
     case 'html':
       return block.html;
     case 'image':
-      return imageToHtml(block.src, block.alt, block.caption, block.href);
+      return imageToHtml(
+        block.src,
+        block.alt,
+        block.caption,
+        block.href,
+        block.style,
+      );
     case 'note': {
       const label = block.label
         ? `<strong>${escapeHtml(block.label)}</strong> `
         : '';
-      return `<p class="modal-note">${label}${escapeHtml(block.value)}</p>`;
+      return `<p class="modal-note"${styleAttr(block.style)}>${label}${escapeHtml(block.value)}</p>`;
     }
     case 'list':
-      return `<ul>${block.items
+      return `<ul${styleAttr(block.style)}>${block.items
         .map((item) => `<li>${escapeHtml(item)}</li>`)
         .join('')}</ul>`;
     case 'facts':
-      return `<div class="modal-facts">${block.items
+      return `<div class="modal-facts"${styleAttr(block.style)}>${block.items
         .map(
           (fact) =>
             `<div class="modal-fact"><div class="modal-fact__value">${escapeHtml(fact.value)}</div><div class="modal-fact__label">${escapeHtml(fact.label)}</div></div>`,
         )
         .join('')}</div>`;
     case 'contacts':
-      return `<div class="modal-contacts">${block.items
+      return `<div class="modal-contacts"${styleAttr(block.style)}>${block.items
         .map((contact) => {
           const value = contact.href
             ? `<a href="${escapeHtml(contact.href)}" target="_blank" rel="noreferrer">${escapeHtml(contact.value)}</a>`
             : escapeHtml(contact.value);
-          return `<div class="modal-contact"><span>${escapeHtml(contact.label)}</span><span>${value}</span></div>`;
+          return `<div class="modal-contact"><span class="modal-contact__label">${escapeHtml(contact.label)}</span><span class="modal-contact__value">${value}</span></div>`;
         })
         .join('')}</div>`;
     case 'staff':
-      return `<div class="modal-staff">${block.items
+      return `<div class="modal-staff"${styleAttr(block.style)}>${block.items
         .map(
           (person) =>
             `<figure class="modal-staff__card"><a href="${escapeHtml(person.href)}" target="_blank" rel="noreferrer"><img src="${escapeHtml(person.src)}" alt="${escapeHtml(person.alt)}"></a><figcaption><strong>${escapeHtml(person.role)}</strong><br><a href="${escapeHtml(person.href)}" target="_blank" rel="noreferrer">${escapeHtml(person.name)}</a></figcaption></figure>`,
         )
         .join('')}</div>`;
-    case 'attachments':
-      return attachmentsToHtml(block.items);
+    case 'attachments': {
+      const list = attachmentsToHtml(block.items);
+      const style = styleAttr(block.style);
+      return style ? `<div${style}>${list}</div>` : list;
+    }
     case 'sections':
-      return `<div class="modal-sections">${block.items.map(sectionToHtml).join('')}</div>`;
+      return `<div class="modal-sections"${styleAttr(block.style)}>${block.items
+        .map(sectionToHtml)
+        .join('')}</div>`;
     default:
       return '';
   }
@@ -442,3 +503,507 @@ const blockToHtml = (block: ModalBlock): string => {
  */
 export const blocksToHtml = (blocks: ModalBlock[]): string =>
   blocks.map(blockToHtml).filter(Boolean).join('\n');
+
+/* ------------------------------------------------------------------ */
+/* HTML → структурированные блоки                                      */
+/* ------------------------------------------------------------------ */
+
+let idSeed = 0;
+const createId = (): string =>
+  `b${Date.now().toString(36)}${(idSeed++).toString(36)}`;
+
+/** Текст узла с переносами строк вместо `<br>`. */
+const nodeText = (node: Node): string => {
+  if (node.nodeType === 3) {
+    return node.textContent ?? '';
+  }
+  if (node.nodeType !== 1) {
+    return '';
+  }
+  const element = node as Element;
+  if (element.tagName.toLowerCase() === 'br') {
+    return '\n';
+  }
+  return Array.from(element.childNodes).map(nodeText).join('');
+};
+
+const textOf = (element: Element | null): string =>
+  element ? nodeText(element).trim() : '';
+
+const hasInlineMarkup = (element: Element): boolean =>
+  Array.from(element.children).some(
+    (child) => child.tagName.toLowerCase() !== 'br',
+  );
+
+/** Читает оформление блока из инлайн-стилей элемента. */
+const readStyle = (element: Element): BlockStyle | undefined => {
+  const inline = (element as HTMLElement).style;
+  if (!inline) {
+    return undefined;
+  }
+  const style: BlockStyle = {};
+  if (inline.color) {
+    style.color = inline.color;
+  }
+  if (inline.backgroundColor) {
+    style.backgroundColor = inline.backgroundColor;
+  }
+  const fontSize = Number.parseFloat(inline.fontSize);
+  if (Number.isFinite(fontSize)) {
+    style.fontSize = Math.round(fontSize);
+  }
+  const weight = inline.fontWeight;
+  if (weight === 'bold' || weight === 'bolder' || Number(weight) >= 600) {
+    style.fontWeight = 'bold';
+  } else if (weight === 'normal') {
+    style.fontWeight = 'normal';
+  }
+  if (inline.fontStyle === 'italic') {
+    style.fontStyle = 'italic';
+  } else if (inline.fontStyle === 'normal') {
+    style.fontStyle = 'normal';
+  }
+  if (
+    inline.textAlign === 'left' ||
+    inline.textAlign === 'center' ||
+    inline.textAlign === 'right'
+  ) {
+    style.textAlign = inline.textAlign;
+  }
+  const padding = Number.parseFloat(inline.padding);
+  if (Number.isFinite(padding)) {
+    style.padding = Math.round(padding);
+  }
+  const radius = Number.parseFloat(inline.borderRadius);
+  if (Number.isFinite(radius)) {
+    style.borderRadius = Math.round(radius);
+  }
+  return Object.keys(style).length > 0 ? style : undefined;
+};
+
+const parseSectionImage = (figure: Element): SectionImage | null => {
+  const img = figure.querySelector('img');
+  if (!img) {
+    return null;
+  }
+  const link = img.closest('a');
+  const caption = figure.querySelector('figcaption');
+  return {
+    src: img.getAttribute('src') ?? '',
+    alt: img.getAttribute('alt') ?? '',
+    caption: textOf(caption) || undefined,
+    href: link?.getAttribute('href') ?? undefined,
+  };
+};
+
+const parseAttachments = (list: Element): Attachment[] =>
+  Array.from(list.querySelectorAll(':scope > li')).map((item) => {
+    const link = item.querySelector('a');
+    return {
+      id: createId(),
+      name: link
+        ? textOf(link)
+        : nodeText(item).replace('📎', '').trim(),
+      url: link?.getAttribute('href') ?? '',
+    };
+  });
+
+const parseSection = (details: Element): SectionNode => {
+  const summary = Array.from(details.children).find(
+    (child) => child.tagName.toLowerCase() === 'summary',
+  );
+  const node: SectionNode = {
+    id: createId(),
+    title: summary ? textOf(summary) : '',
+  };
+  const body = Array.from(details.children).find(
+    (child) => child.tagName.toLowerCase() !== 'summary',
+  );
+  if (!body) {
+    return node;
+  }
+
+  for (const child of Array.from(body.children)) {
+    const tag = child.tagName.toLowerCase();
+    if (tag === 'details') {
+      (node.children ??= []).push(parseSection(child));
+      continue;
+    }
+    if (tag === 'ul' || tag === 'ol') {
+      const items = parseAttachments(child);
+      if (items.length > 0) {
+        node.attachments = items;
+      }
+      continue;
+    }
+    if (tag === 'p') {
+      const text = nodeText(child).trim();
+      if (text) {
+        node.text = node.text ? `${node.text}\n${text}` : text;
+      }
+      continue;
+    }
+    if (tag === 'figure') {
+      const image = parseSectionImage(child);
+      if (image) {
+        (node.images ??= []).push(image);
+      }
+      continue;
+    }
+    if (tag !== 'div') {
+      continue;
+    }
+    const figures = Array.from(child.children).filter(
+      (entry) => entry.tagName.toLowerCase() === 'figure',
+    );
+    const textElement = Array.from(child.children).find(
+      (entry) => entry.tagName.toLowerCase() === 'p',
+    );
+    const nestedSections = Array.from(child.children).filter(
+      (entry) => entry.tagName.toLowerCase() === 'details',
+    );
+    if (nestedSections.length > 0 && figures.length === 0) {
+      for (const entry of nestedSections) {
+        (node.children ??= []).push(parseSection(entry));
+      }
+      continue;
+    }
+    if (
+      figures.length > 0 ||
+      textElement ||
+      child.children.length === 0
+    ) {
+      const images = figures
+        .map(parseSectionImage)
+        .filter((image): image is SectionImage => image !== null);
+      const row: SectionRow = {
+        id: createId(),
+        left: images[0] ?? { src: '', alt: '' },
+      };
+      if (images[1]) {
+        row.right = images[1];
+      }
+      const text = textOf(textElement ?? null);
+      if (text) {
+        row.text = text;
+      }
+      (node.rows ??= []).push(row);
+      continue;
+    }
+    // Неизвестный блок внутри раздела — сохраняем его текст.
+    const text = nodeText(child).trim();
+    if (text) {
+      node.text = node.text ? `${node.text}\n${text}` : text;
+    }
+  }
+  return node;
+};
+
+const parseSections = (container: Element): SectionNode[] =>
+  Array.from(container.children)
+    .filter((child) => child.tagName.toLowerCase() === 'details')
+    .map(parseSection);
+
+const parseParagraph = (element: Element): ModalBlock[] => {
+  const className = element.getAttribute('class') ?? '';
+  const style = readStyle(element);
+  if (className.includes('modal-lead')) {
+    const block: ModalBlock = { type: 'lead', value: nodeText(element).trim() };
+    if (style) {
+      block.style = style;
+    }
+    return [block];
+  }
+  if (className.includes('modal-note')) {
+    const strong = Array.from(element.children).find(
+      (child) => child.tagName.toLowerCase() === 'strong',
+    );
+    const label = textOf(strong ?? null);
+    const full = nodeText(element).trim();
+    const value =
+      label && full.startsWith(label)
+        ? full.slice(label.length).trim()
+        : full;
+    const block: ModalBlock = {
+      type: 'note',
+      value,
+      ...(label ? { label } : {}),
+      ...(style ? { style } : {}),
+    };
+    return [block];
+  }
+  if (hasInlineMarkup(element)) {
+    return [{ type: 'html', html: element.outerHTML }];
+  }
+  const block: ModalBlock = { type: 'text', value: nodeText(element) };
+  if (style) {
+    block.style = style;
+  }
+  return [block];
+};
+
+const parseHeading = (element: Element): ModalBlock[] => {
+  if (hasInlineMarkup(element)) {
+    return [{ type: 'html', html: element.outerHTML }];
+  }
+  const style = readStyle(element);
+  const block: ModalBlock = {
+    type: 'heading',
+    value: nodeText(element).trim(),
+    ...(style ? { style } : {}),
+  };
+  return [block];
+};
+
+const looksLikeAttachments = (list: Element): boolean => {
+  const items = Array.from(list.children).filter(
+    (child) => child.tagName.toLowerCase() === 'li',
+  );
+  if (items.length === 0) {
+    return false;
+  }
+  return items.every((item) => {
+    const link = item.querySelector('a[href]');
+    return Boolean(link) && nodeText(item).trim().startsWith('📎');
+  });
+};
+
+const parseList = (element: Element): ModalBlock[] => {
+  const style = readStyle(element);
+  if (looksLikeAttachments(element)) {
+    return [
+      {
+        type: 'attachments',
+        items: parseAttachments(element),
+        ...(style ? { style } : {}),
+      },
+    ];
+  }
+  const listItems = Array.from(element.children).filter(
+    (child) => child.tagName.toLowerCase() === 'li',
+  );
+  // Пункты с форматированием/ссылками нельзя уложить в список строк —
+  // сохраняем такой список как HTML, чтобы не потерять оформление.
+  if (listItems.some((item) => hasInlineMarkup(item))) {
+    return [{ type: 'html', html: element.outerHTML }];
+  }
+  const items = listItems.map((item) => nodeText(item).trim());
+  return [
+    {
+      type: 'list',
+      items,
+      ...(style ? { style } : {}),
+    },
+  ];
+};
+
+const parseFacts = (element: Element): ModalBlock => {
+  const items = Array.from(element.querySelectorAll('.modal-fact')).map(
+    (fact) => ({
+      value: textOf(fact.querySelector('.modal-fact__value') ?? fact),
+      label: textOf(fact.querySelector('.modal-fact__label')),
+    }),
+  );
+  const style = readStyle(element);
+  return {
+    type: 'facts',
+    items,
+    ...(style ? { style } : {}),
+  };
+};
+
+const parseContacts = (element: Element): ModalBlock => {
+  const items = Array.from(element.querySelectorAll('.modal-contact')).map(
+    (contact) => {
+      const link = contact.querySelector('a');
+      return {
+        label: textOf(contact.querySelector('.modal-contact__label')),
+        value: textOf(contact.querySelector('.modal-contact__value') ?? contact),
+        href: link?.getAttribute('href') ?? '',
+      };
+    },
+  );
+  const style = readStyle(element);
+  return {
+    type: 'contacts',
+    items,
+    ...(style ? { style } : {}),
+  };
+};
+
+const parseStaff = (element: Element): ModalBlock => {
+  const items = Array.from(
+    element.querySelectorAll('.modal-staff__card'),
+  ).map((card) => {
+    const img = card.querySelector('img');
+    const link =
+      card.querySelector('figcaption a') ?? card.querySelector('a');
+    return {
+      src: img?.getAttribute('src') ?? '',
+      alt: img?.getAttribute('alt') ?? '',
+      role: textOf(card.querySelector('strong')),
+      name: textOf(link),
+      href: link?.getAttribute('href') ?? '',
+    };
+  });
+  const style = readStyle(element);
+  return {
+    type: 'staff',
+    items,
+    ...(style ? { style } : {}),
+  };
+};
+
+const parseImageFigure = (figure: Element): ModalBlock[] => {
+  const image = parseSectionImage(figure);
+  if (!image) {
+    return [{ type: 'html', html: figure.outerHTML }];
+  }
+  const style = readStyle(figure);
+  return [
+    {
+      type: 'image',
+      src: image.src,
+      alt: image.alt ?? '',
+      ...(image.caption ? { caption: image.caption } : {}),
+      ...(image.href ? { href: image.href } : {}),
+      ...(style ? { style } : {}),
+    },
+  ];
+};
+
+const elementToBlocks = (element: Element): ModalBlock[] => {
+  const tag = element.tagName.toLowerCase();
+  const className = element.getAttribute('class') ?? '';
+  const style = readStyle(element);
+
+  if (tag === 'details') {
+    return [
+      {
+        type: 'sections',
+        items: [parseSection(element)],
+        ...(style ? { style } : {}),
+      },
+    ];
+  }
+  if (className.includes('modal-sections')) {
+    return [
+      {
+        type: 'sections',
+        items: parseSections(element),
+        ...(style ? { style } : {}),
+      },
+    ];
+  }
+  if (className.includes('modal-facts')) {
+    return [parseFacts(element)];
+  }
+  if (className.includes('modal-contacts')) {
+    return [parseContacts(element)];
+  }
+  if (className.includes('modal-staff')) {
+    return [parseStaff(element)];
+  }
+  if (className.includes('modal-html')) {
+    return [
+      {
+        type: 'html',
+        html: element.innerHTML,
+        ...(style ? { style } : {}),
+      },
+    ];
+  }
+  if (className.includes('modal-image') || tag === 'figure') {
+    return parseImageFigure(element);
+  }
+  if (tag === 'p') {
+    return parseParagraph(element);
+  }
+  if (/^h[1-6]$/.test(tag)) {
+    return parseHeading(element);
+  }
+  if (tag === 'ul' || tag === 'ol') {
+    return parseList(element);
+  }
+  if (tag === 'img') {
+    return [
+      {
+        type: 'image',
+        src: element.getAttribute('src') ?? '',
+        alt: element.getAttribute('alt') ?? '',
+        ...(style ? { style } : {}),
+      },
+    ];
+  }
+  if (tag === 'div') {
+    const children = Array.from(element.children);
+    const details = children.filter(
+      (child) => child.tagName.toLowerCase() === 'details',
+    );
+    if (details.length > 0) {
+      return [
+        {
+          type: 'sections',
+          items: details.map(parseSection),
+          ...(style ? { style } : {}),
+        },
+      ];
+    }
+    const onlyList =
+      children.length === 1 &&
+      ['ul', 'ol'].includes(children[0].tagName.toLowerCase())
+        ? children[0]
+        : null;
+    if (onlyList && looksLikeAttachments(onlyList)) {
+      return [
+        {
+          type: 'attachments',
+          items: parseAttachments(onlyList),
+          ...(style ? { style } : {}),
+        },
+      ];
+    }
+  }
+
+  // Всё остальное сохраняем как HTML-блок, чтобы ничего не потерять.
+  return [
+    {
+      type: 'html',
+      html: element.outerHTML,
+      ...(style ? { style } : {}),
+    },
+  ];
+};
+
+/**
+ * Разбирает HTML из визуального редактора обратно в структурированные
+ * блоки. Благодаря этому переход «Блоки и разделы» ↔ «Визуальный
+ * редактор» не теряет настройки блоков и раскрывающихся разделов:
+ * `<details>` снова становятся блоком `sections` с подразделами,
+ * таблицами строк и файлами.
+ */
+export const htmlToBlocks = (html: string): ModalBlock[] => {
+  if (!html || !html.trim()) {
+    return [];
+  }
+  if (typeof document === 'undefined') {
+    return [{ type: 'html', html }];
+  }
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const blocks: ModalBlock[] = [];
+  for (const node of Array.from(template.content.childNodes)) {
+    if (node.nodeType === 3) {
+      const text = node.textContent ?? '';
+      if (text.trim()) {
+        blocks.push({ type: 'text', value: text });
+      }
+      continue;
+    }
+    if (node.nodeType !== 1) {
+      continue;
+    }
+    blocks.push(...elementToBlocks(node as Element));
+  }
+  return blocks;
+};

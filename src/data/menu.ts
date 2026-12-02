@@ -106,6 +106,8 @@ export interface SectionNode {
   title: string;
   /** Текст, который показывается сразу под заголовком раздела. */
   text?: string;
+  /** Отдельные изображения внутри раздела (не таблица со строками). */
+  images?: SectionImage[];
   children?: SectionNode[];
   rows?: SectionRow[];
   attachments?: Attachment[];
@@ -216,11 +218,11 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     kind: 'modal',
     id: 'distribution',
-    title: 'Распределение',
+    title: 'Учебники',
     image: hatImage,
     widgetImage: hatWidgetImage,
     accent: '#2D3343',
-    modalTitle: 'Распределение',
+    modalTitle: 'Учебники',
     closeLabel: CLOSE_LABEL,
     blocks: HELLO_BLOCKS,
   },

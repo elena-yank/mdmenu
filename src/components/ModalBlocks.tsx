@@ -106,6 +106,7 @@ const SectionImageView = ({ image }: { image: SectionImage }) => {
 const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
   const hasContent =
     Boolean(node.text) ||
+    Boolean(node.images?.length) ||
     Boolean(node.children?.length) ||
     Boolean(node.rows?.length) ||
     Boolean(node.attachments?.length);
@@ -121,6 +122,14 @@ const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
         <div className="modal-section__body">
           {node.text ? (
             <p className="modal-section__text">{node.text}</p>
+          ) : null}
+
+          {node.images && node.images.length > 0 ? (
+            <div className="modal-section__images">
+              {node.images.map((image, index) => (
+                <SectionImageView key={index} image={image} />
+              ))}
+            </div>
           ) : null}
 
           {node.rows && node.rows.length > 0 ? (

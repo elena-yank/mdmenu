@@ -32,7 +32,7 @@ export const EDITABLE_MODAL_IDS: EditableModalId[] = [
 
 export const MODAL_LABELS: Record<EditableModalId, string> = {
   info: 'Информация',
-  distribution: 'Распределение',
+  distribution: 'Учебники',
   stick: 'Получить палочку',
   administration: 'Администрация',
   pridira: 'Придира',
@@ -97,6 +97,13 @@ export const normalizeContent = (raw: unknown): ContentMap => {
       };
     } else {
       result[id] = defaults[id];
+    }
+
+    // Миграция: раздел «Распределение» переименован в «Учебники».
+    // Старое сохранённое название меняем на новое, остальные заголовки,
+    // которые администратор задал сам, не трогаем.
+    if (id === 'distribution' && result[id].modalTitle === 'Распределение') {
+      result[id].modalTitle = 'Учебники';
     }
   }
 

@@ -8,7 +8,7 @@ export type EditableTileId = 'distribution' | 'stick';
 export const EDITABLE_TILE_IDS: EditableTileId[] = ['distribution', 'stick'];
 
 export const TILE_LABELS: Record<EditableTileId, string> = {
-  distribution: 'Распределение',
+  distribution: 'Учебники',
   stick: 'Получить палочку',
 };
 
