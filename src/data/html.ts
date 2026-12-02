@@ -406,6 +406,10 @@ const attachmentsToHtml = (items: Attachment[]): string => {
   return `<ul>${lines}</ul>`;
 };
 
+/** Экранирует многострочный текст и превращает переносы в `<br>`. */
+const multilineToHtml = (value: string): string =>
+  escapeHtml(value).replace(/\n/g, '<br>');
+
 const sectionCellToHtml = (image: SectionImage): string => {
   if (!image.src) {
     return '';
@@ -420,12 +424,12 @@ const sectionToHtml = (node: SectionNode): string => {
   const rows = (node.rows ?? [])
     .map((row) => {
       const cells = `${sectionCellToHtml(row.left)}${row.right ? sectionCellToHtml(row.right) : ''}`;
-      const text = row.text ? `<p>${escapeHtml(row.text)}</p>` : '';
+      const text = row.text ? `<p>${multilineToHtml(row.text)}</p>` : '';
       return `<div>${cells}${text}</div>`;
     })
     .join('');
   const children = (node.children ?? []).map(sectionToHtml).join('');
-  const text = node.text ? `<p>${escapeHtml(node.text)}</p>` : '';
+  const text = node.text ? `<p>${multilineToHtml(node.text)}</p>` : '';
   const files = node.attachments ? attachmentsToHtml(node.attachments) : '';
   return `<details><summary>${escapeHtml(node.title)}</summary><div>${text}${images}${rows}${children}${files}</div></details>`;
 };
