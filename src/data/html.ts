@@ -702,6 +702,23 @@ const parseSection = (details: Element): SectionNode => {
       ...(markup ? { itemsHtml: items.map((item) => item.innerHTML) } : {}),
     };
     content.push(block);
+    // Текст, оказавшийся внутри списка вне пунктов, не теряем.
+    for (const childNode of Array.from(list.childNodes)) {
+      if (childNode.nodeType === 3) {
+        const text = (childNode.textContent ?? '').trim();
+        if (text) {
+          addText(text);
+        }
+      } else if (
+        childNode.nodeType === 1 &&
+        (childNode as Element).tagName.toLowerCase() !== 'li'
+      ) {
+        const text = nodeText(childNode).trim();
+        if (text) {
+          addText(text);
+        }
+      }
+    }
   };
 
   // Прикреплённые файлы отличаются от обычного списка: у каждого пункта
@@ -719,12 +736,25 @@ const parseSection = (details: Element): SectionNode => {
 
   // Обычно содержимое раздела лежит в <div>, но редактор иногда оставляет
   // список или абзац прямо внутри <details> — это тоже обрабатываем.
+  // Берём все узлы, включая текстовые: браузер часто оставляет текст после
+  // списка «голым» текстовым узлом, и раньше он пропадал.
   const bodyTag = body.tagName.toLowerCase();
   const bodyChildren = ['ul', 'ol', 'p', 'figure'].includes(bodyTag)
     ? [body]
-    : Array.from(body.children);
+    : Array.from(body.childNodes);
 
-  for (const child of bodyChildren) {
+  for (const childNode of bodyChildren) {
+    if (childNode.nodeType === 3) {
+      const text = (childNode.textContent ?? '').trim();
+      if (text) {
+        addText(text);
+      }
+      continue;
+    }
+    if (childNode.nodeType !== 1) {
+      continue;
+    }
+    const child = childNode as Element;
     const tag = child.tagName.toLowerCase();
     if (tag === 'details') {
       (node.children ??= []).push(parseSection(child));
@@ -806,7 +836,18 @@ const parseSection = (details: Element): SectionNode => {
       // Дополнительные картинки, абзацы и списки внутри того же блока
       // сохраняем, чтобы содержимое после списка не пропадало.
       images.slice(2).forEach((image) => (node.images ??= []).push(image));
-      for (const entry of Array.from(child.children)) {
+      for (const entryNode of Array.from(child.childNodes)) {
+        if (entryNode.nodeType === 3) {
+          const text = (entryNode.textContent ?? '').trim();
+          if (text) {
+            addText(text);
+          }
+          continue;
+        }
+        if (entryNode.nodeType !== 1) {
+          continue;
+        }
+        const entry = entryNode as Element;
         const entryTag = entry.tagName.toLowerCase();
         if ((rowCreated && entry === textElement) || entryTag === 'figure') {
           continue;
@@ -831,7 +872,18 @@ const parseSection = (details: Element): SectionNode => {
     }
 
     // Неизвестный блок внутри раздела — сохраняем всё, что в нём есть.
-    for (const entry of Array.from(child.children)) {
+    for (const entryNode of Array.from(child.childNodes)) {
+      if (entryNode.nodeType === 3) {
+        const text = (entryNode.textContent ?? '').trim();
+        if (text) {
+          addText(text);
+        }
+        continue;
+      }
+      if (entryNode.nodeType !== 1) {
+        continue;
+      }
+      const entry = entryNode as Element;
       const entryTag = entry.tagName.toLowerCase();
       if (entryTag === 'details') {
         (node.children ??= []).push(parseSection(entry));
@@ -948,13 +1000,28 @@ const parseList = (element: Element): ModalBlock[] => {
     return [{ type: 'html', html: element.outerHTML }];
   }
   const items = listItems.map((item) => nodeText(item).trim());
-  return [
+  const blocks: ModalBlock[] = [
     {
       type: 'list',
       items,
       ...(style ? { style } : {}),
     },
   ];
+  // Текст, оказавшийся внутри <ul>/<ol> вне пунктов, не теряем.
+  const stray = Array.from(element.childNodes)
+    .filter(
+      (childNode) =>
+        childNode.nodeType === 3 ||
+        (childNode.nodeType === 1 &&
+          (childNode as Element).tagName.toLowerCase() !== 'li'),
+    )
+    .map((childNode) => nodeText(childNode).trim())
+    .filter(Boolean)
+    .join('\n');
+  if (stray) {
+    blocks.push({ type: 'text', value: stray });
+  }
+  return blocks;
 };
 
 const parseFacts = (element: Element): ModalBlock => {
