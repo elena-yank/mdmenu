@@ -239,7 +239,7 @@ export interface ModalMenuItem extends MenuItemBase {
 /** Плитка, открывающая другое мини-приложение VK */
 export interface LinkMenuItem extends MenuItemBase {
   kind: 'app';
-  /** id приложения из ссылки vk.ru/app<id> */
+  /** id приложения из ссылки vk.com/app<id> */
   appId: number;
   /** Запасная ссылка, если bridge недоступен */
   url: string;

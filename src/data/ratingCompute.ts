@@ -96,6 +96,15 @@ class VkApiError extends Error {
   }
 }
 
+/**
+ * Ошибки токена, после которых `polls.getVoters` уже не заработает:
+ * сервисный ключ (28), ключ сообщества (27), истёкший токен (5),
+ * нет доступа (15) или нет прав (7). Повторять запрос для каждого
+ * опроса бессмысленно — VK ответит то же самое.
+ */
+const isPollTokenError = (error: unknown): boolean =>
+  [5, 7, 15, 27, 28].includes(Number((error as { code?: unknown })?.code));
+
 /** Ограничитель частоты запросов: не больше ~15 в секунду. */
 let lastCallAt = 0;
 
@@ -574,6 +583,12 @@ export const computeRatingInBrowser = async ({
   const commentsByUser = new Map<number, number>();
   const pollsByUser = new Map<number, number>();
   const postsByUser = new Map<number, number>();
+
+  // Участие в опросах VK отдаёт только пользовательскому токену. Если токен
+  // всё же оказался сервисным (ошибка 28), не тратим запросы на каждый опрос
+  // и не засоряем предупреждения одинаковыми строками.
+  const pollsEnabled = Number(weights.poll) > 0;
+  let pollsUnavailable = false;
   const warnings: string[] = [];
   const warn = (message: string) => {
     if (!warnings.includes(message)) {
@@ -642,11 +657,18 @@ export const computeRatingInBrowser = async ({
       continue;
     }
 
+    if (!pollsEnabled || pollsUnavailable) {
+      continue;
+    }
+
     const attachments = Array.isArray(post.attachments) ? post.attachments : [];
     for (const attachment of attachments) {
       const poll = attachment?.type === 'poll' ? attachment.poll : null;
       if (!poll) {
         continue;
+      }
+      if (pollsUnavailable) {
+        break;
       }
       const pollCreated = Number(poll.created);
       if (pollCreated && (pollCreated < since || pollCreated > until)) {
@@ -658,6 +680,15 @@ export const computeRatingInBrowser = async ({
           bump(pollsByUser, userId);
         }
       } catch (error) {
+        if (isPollTokenError(error)) {
+          pollsUnavailable = true;
+          warn(
+            'Опросы не учтены: VK отдаёт участников опросов только по ' +
+              'пользовательскому токену. Получите доступ через ВКонтакте ' +
+              'и повторите пересчёт.',
+          );
+          continue;
+        }
         warn(
           `Не удалось получить опрос ${poll.id}: ${
             error instanceof Error ? error.message : 'неизвестная ошибка'

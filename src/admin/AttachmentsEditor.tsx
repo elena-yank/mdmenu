@@ -1,4 +1,5 @@
 import type { Attachment } from '../data/menu';
+import { uploadFile } from '../data/uploads';
 import { readFileAsDataUrl, TextInput, uid } from './AdminFields';
 
 export const createAttachment = (): Attachment => ({
@@ -55,7 +56,9 @@ export const AttachmentsEditor = ({
                   if (!picked) {
                     return;
                   }
-                  const url = await readFileAsDataUrl(picked);
+                  // Файл кладём в хранилище сервера, в содержимом — ссылка.
+                  const uploaded = await uploadFile(picked);
+                  const url = uploaded?.url ?? (await readFileAsDataUrl(picked));
                   update(index, {
                     url,
                     name: file.name || picked.name,

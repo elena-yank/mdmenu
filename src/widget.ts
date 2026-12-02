@@ -68,10 +68,16 @@ export const buildAppLink = (appId: number, sectionId?: string): string => {
 /**
  * Ссылка на приложение в контексте сообщества.
  *
- * Формат `vk.ru/app<APP_ID>_-<GROUP_ID>` VK использует для запуска плагина
+ * Формат `vk.com/app<APP_ID>_-<GROUP_ID>` VK использует для запуска плагина
  * внутри сообщества: клиент открывает приложение поверх страницы сообщества,
  * а не отдельной страницей. Если приложение не добавлено в сообщество
  * плагином, VK откроет его как обычное мини-приложение.
+ *
+ * Важно: домен должен быть именно `vk.com`, а не `vk.ru`. `vk.com/app...` —
+ * это deep link: мобильные клиенты VK перехватывают его и открывают
+ * мини-приложение. Ссылку на `vk.ru` клиент считает обычной веб-страницей
+ * и показывает её во встроенном браузере, поэтому плитка виджета на телефоне
+ * открывала сайт вместо приложения.
  *
  * `sectionId` передаётся после `#`: по документации VK произвольные параметры
  * при запуске по прямой ссылке передаются только так (знак `?` не работает).
@@ -85,14 +91,25 @@ export const buildCommunityAppLink = (
   groupId: number,
   sectionId?: string,
 ): string => {
-  const base = `https://vk.ru/app${appId}_-${groupId}`;
+  const base = `https://vk.com/app${appId}_-${groupId}`;
   return sectionId ? `${base}#${encodeURIComponent(sectionId)}` : base;
 };
 
 /**
+ * Приводит ссылку на мини-приложение к домену `vk.com`.
+ *
+ * В редакторе плиток можно сохранить ссылку вида `https://vk.ru/app...`.
+ * Мобильные клиенты VK не считают её deep link и открывают во встроенном
+ * браузере, поэтому перед подстановкой в виджет меняем домен на `vk.com`.
+ * Ссылки на другие разделы VK (обсуждения, статьи) не трогаем.
+ */
+export const normalizeVkAppUrl = (url: string): string =>
+  url.replace(/^https?:\/\/(?:www\.)?vk\.ru\/app/i, 'https://vk.com/app');
+
+/**
  * Куда ведёт плитка:
  * - плитка-приложение открывает своё мини-приложение в контексте сообщества
- *   (`vk.ru/app<id>_-<group_id>`), чтобы VK показал его поверх страницы
+ *   (`vk.com/app<id>_-<group_id>`), чтобы VK показал его поверх страницы
  *   сообщества, а не отдельной страницей;
  * - плитка-раздел тоже открывается в контексте сообщества (поверх страницы
  *   сообщества) и передаёт раздел через `#` — приложение сразу показывает
@@ -103,13 +120,13 @@ const menuItemLink = (appId: number, item: MenuItem, groupId?: number): string =
   const override = getTileLinkOverride(item.id);
 
   if (item.kind === 'link') {
-    return override?.url ?? item.url;
+    return normalizeVkAppUrl(override?.url ?? item.url);
   }
   if (item.kind === 'app') {
     const resolvedAppId = override?.appId ?? item.appId;
     return groupId
       ? buildCommunityAppLink(resolvedAppId, groupId)
-      : override?.url ?? item.url;
+      : normalizeVkAppUrl(override?.url ?? item.url);
   }
   return groupId
     ? buildCommunityAppLink(appId, groupId, item.id)
@@ -117,65 +134,58 @@ const menuItemLink = (appId: number, item: MenuItem, groupId?: number): string =
 };
 
 /**
- * Картинки, загруженные в коллекцию сообщества
- * (см. `scripts/upload-widget-icons.mjs`). Файл генерируется скриптом.
- */
-const UPLOADED_ICON_IDS = widgetIconIds as Record<string, string>;
-
-/**
- * Сообщество, в коллекции которого лежат картинки из `widgetIcons.json`.
+ * Содержимое `widgetIcons.json` (см. `scripts/upload-widget-icons.mjs`).
  *
- * `icon_id` вида `231077762_2085452` — это картинка из коллекции сообщества
- * `231077762`, и VK разрешает использовать её **только в этом сообществе**.
- * Если подставить такие идентификаторы в виджет другого сообщества, VK
- * отклоняет установку с ошибкой
- * `One of the parameters specified was missing or invalid: tiles[0].icon_id is empty`
- * — именно её и видит администратор при установке.
- *
- * Возвращает id сообщества или `null`, если файл пуст, неполон или в нём
- * смешаны картинки разных сообществ.
+ * Новый формат: `{ appId, icons }` — id приложения и картинки, загруженные
+ * этим приложением. Старый формат (просто `{ раздел: icon_id }`) тоже
+ * поддерживается: тогда id приложения неизвестен и проверяется только
+ * полнота набора.
  */
-export const getWidgetIconsGroupId = (): number | null => {
-  const groups = new Set<number>();
+interface WidgetIconsFile {
+  appId?: number;
+  icons?: Record<string, string>;
+}
 
-  for (const item of MENU_ITEMS) {
-    const iconId = UPLOADED_ICON_IDS[item.id];
-    if (!iconId) {
-      return null;
-    }
-
-    // Картинка из коллекции сообщества: `<group_id>_<photo_id>`.
-    // Формы `club123`, `id123`, `app123` (фото профиля) сообществом не считаем.
-    const match = /^(\d+)_/.exec(iconId);
-    if (!match) {
-      return null;
-    }
-    groups.add(Number(match[1]));
-  }
-
-  return groups.size === 1 ? [...groups][0] : null;
+const WIDGET_ICONS_FILE = widgetIconIds as unknown as WidgetIconsFile & {
+  [key: string]: unknown;
 };
 
+/** Картинки виджета: раздел меню → `icon_id`. */
+const UPLOADED_ICON_IDS: Record<string, string> =
+  WIDGET_ICONS_FILE.icons ??
+  Object.fromEntries(
+    Object.entries(WIDGET_ICONS_FILE).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    ),
+  );
+
+/** Приложение, которым загружены картинки (если записано в файле). */
+const UPLOADED_APP_ID =
+  typeof WIDGET_ICONS_FILE.appId === 'number' ? WIDGET_ICONS_FILE.appId : null;
+
 /**
- * Подходят ли картинки из `widgetIcons.json` для указанного сообщества.
+ * Подходят ли картинки из `widgetIcons.json` для виджета этого приложения.
  *
- * Без `groupId` проверяется только полнота файла (так собирается виджет для
- * предпросмотра без контекста сообщества).
+ * Префикс `icon_id` (`231087322_...`) — это коллекция приложения-владельца,
+ * а не сообщество, куда ставится виджет. VK принимает такие `icon_id` в
+ * виджете любого сообщества, где установлено это же приложение, поэтому
+ * сравнивать префикс с `groupId` нельзя. Проверяем полноту набора и, если
+ * в файле записан `appId`, что картинки загружены тем же приложением.
  */
-export const hasWidgetIconsForGroup = (groupId?: number): boolean => {
+export const hasWidgetIconsForGroup = (appId?: number): boolean => {
   if (!MENU_ITEMS.every((item) => Boolean(UPLOADED_ICON_IDS[item.id]))) {
     return false;
   }
-  if (!groupId) {
-    return true;
+  if (UPLOADED_APP_ID && appId) {
+    return UPLOADED_APP_ID === appId;
   }
-  return getWidgetIconsGroupId() === groupId;
+  return true;
 };
 
 /** Все ли картинки виджета уже загружены (по данным `widgetIcons.json`). */
 export const hasAllWidgetIcons = (): boolean => hasWidgetIconsForGroup();
 
-/** Идентификаторы картинок, которые уже лежат в коллекции сообщества. */
+/** Идентификаторы картинок, которые уже загружены. */
 export const getStoredWidgetIconIds = (): Record<string, string> => ({ ...UPLOADED_ICON_IDS });
 
 /**
@@ -192,13 +202,14 @@ export const getStoredWidgetIconIds = (): Record<string, string> => ({ ...UPLOAD
  * 4. если не известен и `group_id` — `icon_id` не передаём.
  */
 const resolveTileIconId = (
-  iconIds?: Record<string, string>,
+  iconIds: Record<string, string> | undefined,
+  appId: number,
   groupId?: number,
 ): ((item: MenuItem) => string | undefined) => {
   const source =
     iconIds && MENU_ITEMS.every((item) => iconIds[item.id])
       ? iconIds
-      : hasWidgetIconsForGroup(groupId)
+      : hasWidgetIconsForGroup(appId)
         ? UPLOADED_ICON_IDS
         : undefined;
 
@@ -231,7 +242,7 @@ export const buildCommunityWidget = (
   };
 
   if (type === 'tiles') {
-    const iconId = resolveTileIconId(iconIds, groupId);
+    const iconId = resolveTileIconId(iconIds, appId, groupId);
 
     return {
       title: WIDGET_TITLE,
@@ -341,7 +352,7 @@ export const normalizeSectionId = (raw: string | null | undefined): string | nul
 /**
  * Достаёт id раздела из адреса страницы.
  *
- * Виджет ведёт на `vk.ru/app<id>_-<group>#<section>`. VK передаёт всё, что было
+ * Виджет ведёт на `vk.com/app<id>_-<group>#<section>`. VK передаёт всё, что было
  * после `#`, в параметре запуска `hash` (query-строка iframe), поэтому сначала
  * читаем его. Дополнительно поддерживаем `window.location.hash`, `vk_ref`/`ref`
  * и `?section=` — это удобно при локальной проверке и в прямой ссылке.

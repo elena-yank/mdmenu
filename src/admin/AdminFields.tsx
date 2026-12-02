@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
 import type { BlockStyle } from '../data/menu';
 import { CONTENT_ASSETS } from '../data/assets';
+import { uploadFile, useUploads } from '../data/uploads';
 
 /** Генерирует уникальный id для новых блоков, разделов и файлов. */
 export const uid = (): string => {
@@ -84,7 +86,13 @@ export const readFileAsDataUrl = (file: File): Promise<string> =>
     reader.readAsDataURL(file);
   });
 
-/** Поле изображения: URL, загрузка файла или выбор из готовой галереи. */
+/**
+ * Поле изображения: URL, загрузка файла на сервер или выбор из галереи.
+ *
+ * Загруженный файл сохраняется на сервере (`/api/uploads`) и в содержимом
+ * остаётся только ссылка. Если сервер недоступен, файл временно
+ * превращается в data URL, чтобы правки не пропали.
+ */
 export const ImageField = ({
   value,
   onChange,
@@ -93,70 +101,107 @@ export const ImageField = ({
   value: string;
   onChange: (value: string) => void;
   label?: string;
-}) => (
-  <div className="admin-image-field">
-    <span className="admin-field__label">{label}</span>
-    <div className="admin-image-field__row">
-      <div className="admin-image-field__preview">
-        {value ? (
-          <img src={value} alt="" />
-        ) : (
-          <span className="admin-image-field__empty">нет картинки</span>
-        )}
-      </div>
-      <div className="admin-image-field__controls">
-        <input
-          className="admin-input"
-          value={value}
-          placeholder="URL картинки или data URL"
-          onChange={(event) => onChange(event.target.value)}
-        />
-        <div className="admin-image-field__buttons">
-          <label className="admin-btn admin-btn--small">
-            Загрузить файл
-            <input
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={async (event) => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                if (file) {
-                  onChange(await readFileAsDataUrl(file));
+}) => {
+  const uploads = useUploads();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleFile = async (file: File) => {
+    setBusy(true);
+    setError(null);
+    const uploaded = await uploadFile(file);
+    if (uploaded) {
+      onChange(uploaded.url);
+    } else {
+      onChange(await readFileAsDataUrl(file));
+      setError(
+        'Сервер загрузок недоступен — картинка сохранена как data URL. ' +
+          'Опубликуйте содержимое, когда сервер будет доступен.',
+      );
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="admin-image-field">
+      <span className="admin-field__label">{label}</span>
+      <div className="admin-image-field__row">
+        <div className="admin-image-field__preview">
+          {value ? (
+            <img src={value} alt="" />
+          ) : (
+            <span className="admin-image-field__empty">нет картинки</span>
+          )}
+        </div>
+        <div className="admin-image-field__controls">
+          <input
+            className="admin-input"
+            value={value}
+            placeholder="URL картинки или ссылка из галереи"
+            onChange={(event) => onChange(event.target.value)}
+          />
+          <div className="admin-image-field__buttons">
+            <label className="admin-btn admin-btn--small">
+              {busy ? 'Загружаем…' : 'Загрузить файл'}
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                disabled={busy}
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) {
+                    await handleFile(file);
+                  }
+                }}
+              />
+            </label>
+            <select
+              className="admin-select"
+              value=""
+              onChange={(event) => {
+                if (event.target.value) {
+                  onChange(event.target.value);
                 }
               }}
-            />
-          </label>
-          <select
-            className="admin-select"
-            value=""
-            onChange={(event) => {
-              if (event.target.value) {
-                onChange(event.target.value);
-              }
-            }}
-          >
-            <option value="">Галерея…</option>
-            {CONTENT_ASSETS.map((asset) => (
-              <option key={asset.url} value={asset.url}>
-                {asset.label}
-              </option>
-            ))}
-          </select>
-          {value ? (
-            <button
-              type="button"
-              className="admin-btn admin-btn--ghost admin-btn--small"
-              onClick={() => onChange('')}
             >
-              Очистить
-            </button>
+              <option value="">Галерея…</option>
+              {uploads.length > 0 ? (
+                <optgroup label="Загруженные на сервер">
+                  {uploads.map((file) => (
+                    <option key={file.id} value={file.url}>
+                      {file.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              <optgroup label="Готовые картинки">
+                {CONTENT_ASSETS.map((asset) => (
+                  <option key={asset.url} value={asset.url}>
+                    {asset.label}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+            {value ? (
+              <button
+                type="button"
+                className="admin-btn admin-btn--ghost admin-btn--small"
+                onClick={() => onChange('')}
+              >
+                Очистить
+              </button>
+            ) : null}
+          </div>
+          {error ? (
+            <span className="admin-field__hint admin-field__hint--error">{error}</span>
           ) : null}
         </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 const updateStyle = (
   current: BlockStyle | undefined,

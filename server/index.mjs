@@ -43,7 +43,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pbkdf2Sync, timingSafeEqual } from 'node:crypto';
+import { pbkdf2Sync, randomUUID, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -55,8 +55,21 @@ const DATA_FILE = join(DATA_DIR, 'content.json');
 /** id сообщества для рейтинга, сохранённый из админки. */
 const RATING_CONFIG_FILE = join(DATA_DIR, 'rating-config.json');
 const BACKUP_DIR = join(DATA_DIR, 'backups');
+/**
+ * Файлы, загруженные через админку (картинки и вложения).
+ *
+ * Лежат рядом с `content.json`, на том же постоянном томе, поэтому
+ * переживают пересоздание контейнера. В самом содержимом хранится только
+ * ссылка на файл — иначе data URL раздувал JSON до десятков мегабайт,
+ * и приложение ВК подолгу показывало старую версию, пока скачивало его.
+ */
+const UPLOADS_DIR = join(DATA_DIR, 'uploads');
+/** Реестр загруженных файлов: исходное имя, тип и размер. */
+const UPLOADS_INDEX_FILE = join(DATA_DIR, 'uploads-index.json');
 const BACKUP_LIMIT = Number(process.env.BACKUP_LIMIT || 20);
 const MAX_BODY_BYTES = Number(process.env.MAX_BODY_BYTES || 50 * 1024 * 1024);
+/** Максимальный размер одного загружаемого файла. */
+const MAX_UPLOAD_BYTES = Number(process.env.MAX_UPLOAD_BYTES || 20 * 1024 * 1024);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 
 // --- Рейтинг сообщества ---
@@ -282,12 +295,13 @@ const COMPRESSIBLE = new Set([
   '.map',
 ]);
 
-const sendJson = (res, status, payload) => {
+const sendJson = (res, status, payload, extraHeaders) => {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-store',
+    ...(extraHeaders ?? {}),
   });
   res.end(body);
 };
@@ -310,6 +324,93 @@ const readRequestBody = (req, limit) =>
     req.on('end', () => resolveBody(Buffer.concat(chunks).toString('utf8')));
     req.on('error', rejectBody);
   });
+
+/** То же, что `readRequestBody`, но возвращает байты: нужно для файлов. */
+const readRequestBuffer = (req, limit) =>
+  new Promise((resolveBody, rejectBody) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        const error = new Error('Слишком большой файл');
+        error.code = 'TOO_LARGE';
+        rejectBody(error);
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolveBody(Buffer.concat(chunks)));
+    req.on('error', rejectBody);
+  });
+
+/** Расширение по MIME-типу: имя файла из браузера может быть без него. */
+const MIME_EXTENSIONS = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+  'image/svg+xml': '.svg',
+  'image/bmp': '.bmp',
+  'image/avif': '.avif',
+  'application/pdf': '.pdf',
+  'application/zip': '.zip',
+  'application/msword': '.doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'application/vnd.ms-excel': '.xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'text/plain': '.txt',
+};
+
+/** Безопасное расширение для сохранённого файла. */
+const resolveUploadExtension = (name, mime) => {
+  const fromName = extname(String(name || '')).toLowerCase();
+  if (/^\.[a-z0-9]{1,8}$/.test(fromName)) {
+    return fromName;
+  }
+  return MIME_EXTENSIONS[mime] ?? '';
+};
+
+/** Реестр загрузок держим в памяти: файлов немного, читаем один раз. */
+let uploadsIndex = null;
+
+const readUploadsIndex = async () => {
+  if (uploadsIndex) {
+    return uploadsIndex;
+  }
+  try {
+    const raw = await readFile(UPLOADS_INDEX_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    uploadsIndex = Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    if (error?.code !== 'ENOENT') {
+      console.warn('[server] не удалось прочитать реестр загрузок:', error.message);
+    }
+    uploadsIndex = [];
+  }
+  return uploadsIndex;
+};
+
+const writeUploadsIndex = async () => {
+  await mkdir(DATA_DIR, { recursive: true });
+  const tmpFile = `${UPLOADS_INDEX_FILE}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(tmpFile, JSON.stringify(uploadsIndex ?? [], null, 2), 'utf8');
+  await rename(tmpFile, UPLOADS_INDEX_FILE);
+};
+
+/** Публичный адрес загруженного файла. */
+const uploadUrl = (id) => `${BASE_PATH}/api/uploads/${id}`;
+
+/** Запись реестра в виде, который отдаётся клиенту. */
+const toUploadPayload = (entry) => ({
+  id: entry.id,
+  name: entry.name,
+  mime: entry.mime,
+  size: entry.size,
+  uploadedAt: entry.uploadedAt,
+  url: uploadUrl(entry.id),
+});
 
 /** Снимок из JSON-файла: используется как зеркало и как резервный вариант. */
 const readFileSnapshot = async () => {
@@ -1109,12 +1210,26 @@ const vkAccessHint = (error) => {
       );
     case 7:
       return ' Нет прав на это действие — проверьте права токена.';
+    case 28:
+      return (
+        ' Сервисный ключ приложения не даёт доступ к участникам опросов: ' +
+        'VK отдаёт их только пользовательскому токену.'
+      );
     case 100:
       return ' Неверные параметры запроса — проверьте ID сообщества.';
     default:
       return '';
   }
 };
+
+/**
+ * Ошибки токена, после которых `polls.getVoters` уже не заработает:
+ * сервисный ключ (28), ключ сообщества (27), истёкший токен (5),
+ * нет доступа (15) или нет прав (7). Повторять запрос для каждого
+ * опроса бессмысленно — VK ответит то же самое.
+ */
+const isPollTokenError = (error) =>
+  [5, 7, 15, 27, 28].includes(Number(error?.code));
 
 /**
  * Тип токена по его реальным возможностям.
@@ -1506,6 +1621,14 @@ const computeRating = async (
   const pollsByUser = new Map();
   const postsByUser = new Map();
 
+  // Участие в опросах VK отдаёт только пользовательскому токену. Сервер же
+  // считает рейтинг сервисным ключом, поэтому `polls.getVoters` отвечает
+  // ошибкой 28. Запрашиваем опросы, только если за них дают баллы, и при
+  // первой же ошибке доступа прекращаем попытки — иначе на каждый опрос
+  // появляется отдельная строка в предупреждениях.
+  const pollsEnabled = Number(weights.poll) > 0;
+  let pollsUnavailable = false;
+
   const bump = (map, userId, amount = 1) => {
     if (!userId || userId <= 0) {
       return;
@@ -1556,11 +1679,18 @@ const computeRating = async (
       continue;
     }
 
+    if (!pollsEnabled || pollsUnavailable) {
+      continue;
+    }
+
     const attachments = Array.isArray(post.attachments) ? post.attachments : [];
     for (const attachment of attachments) {
       const poll = attachment?.type === 'poll' ? attachment.poll : null;
       if (!poll) {
         continue;
+      }
+      if (pollsUnavailable) {
+        break;
       }
       const pollCreated = Number(poll.created);
       if (pollCreated && (pollCreated < since || pollCreated > until)) {
@@ -1572,13 +1702,17 @@ const computeRating = async (
           bump(pollsByUser, userId);
         }
       } catch (error) {
-        // `polls.getVoters` не поддерживает сервисный ключ: участников
-        // опроса можно получить только пользовательским токеном.
-        const hint =
-          error?.code === 27 || error?.code === 15 || error?.code === 5
-            ? ' (опросы VK отдаёт только по пользовательскому токену)'
-            : '';
-        warn(`Не удалось получить опрос ${poll.id}: ${error.message}${hint}`);
+        if (isPollTokenError(error)) {
+          pollsUnavailable = true;
+          warn(
+            'Опросы не учтены: VK отдаёт участников опросов только по ' +
+              'пользовательскому токену, а сервер считает рейтинг сервисным ' +
+              'ключом. Чтобы учесть баллы за опросы, пересчитайте рейтинг в ' +
+              'админке, открытой внутри ВКонтакте.',
+          );
+          continue;
+        }
+        warn(`Не удалось получить опрос ${poll.id}: ${error.message}`);
       }
     }
   }
@@ -1981,12 +2115,188 @@ const handleRatingCheckApi = async (req, res) => {
   sendJson(res, 200, result);
 };
 
+/**
+ * API загрузок.
+ *
+ * `GET` — список файлов для галереи в админке (нужен пароль);
+ * `POST` — загрузка файла. Тело — сами байты, тип в `Content-Type`,
+ * исходное имя в `X-File-Name`. В содержимом сохраняется только ссылка,
+ * поэтому снимок остаётся компактным и быстро приходит в приложение ВК.
+ */
+const handleUploadsApi = async (req, res) => {
+  if (!verifyPassword(getAuthPassword(req))) {
+    sendJson(res, 401, { error: 'Неверный пароль администратора.' });
+    return;
+  }
+
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    const entries = await readUploadsIndex();
+    const files = [...entries]
+      .sort((a, b) => String(b.uploadedAt).localeCompare(String(a.uploadedAt)))
+      .map(toUploadPayload);
+    sendJson(res, 200, { files });
+    return;
+  }
+
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'GET, HEAD, POST, DELETE, OPTIONS');
+    sendJson(res, 405, { error: 'Метод не поддерживается.' });
+    return;
+  }
+
+  const mime = String(req.headers['content-type'] || 'application/octet-stream')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+
+  let rawName = 'file';
+  try {
+    rawName = decodeURIComponent(String(req.headers['x-file-name'] || 'file'));
+  } catch {
+    // Некорректное имя — сохраним как есть под случайным именем.
+  }
+
+  let buffer;
+  try {
+    buffer = await readRequestBuffer(req, MAX_UPLOAD_BYTES);
+  } catch (error) {
+    if (error?.code === 'TOO_LARGE') {
+      sendJson(res, 413, {
+        error: `Файл больше ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} МБ.`,
+      });
+      return;
+    }
+    sendJson(res, 400, { error: 'Не удалось прочитать файл.' });
+    return;
+  }
+
+  if (buffer.length === 0) {
+    sendJson(res, 400, { error: 'Пустой файл.' });
+    return;
+  }
+
+  try {
+    const id = `${randomUUID()}${resolveUploadExtension(rawName, mime)}`;
+    await mkdir(UPLOADS_DIR, { recursive: true });
+    await writeFile(join(UPLOADS_DIR, id), buffer);
+
+    const entry = {
+      id,
+      name: rawName || id,
+      mime,
+      size: buffer.length,
+      uploadedAt: new Date().toISOString(),
+    };
+    const entries = await readUploadsIndex();
+    entries.push(entry);
+    await writeUploadsIndex();
+
+    sendJson(res, 201, { ok: true, file: toUploadPayload(entry) });
+  } catch (error) {
+    console.error('[server] не удалось сохранить файл:', error);
+    sendJson(res, 500, { error: 'Не удалось сохранить файл на сервере.' });
+  }
+};
+
+/** Отдаёт загруженный файл по его id. */
+const handleUploadFile = async (req, res, rawId) => {
+  if (req.method === 'DELETE') {
+    if (!verifyPassword(getAuthPassword(req))) {
+      sendJson(res, 401, { error: 'Неверный пароль администратора.' });
+      return;
+    }
+
+    if (!/^[A-Za-z0-9._-]+$/.test(rawId)) {
+      sendJson(res, 404, { error: 'Not found' });
+      return;
+    }
+
+    const entries = await readUploadsIndex();
+    const index = entries.findIndex((entry) => entry.id === rawId);
+    if (index === -1) {
+      sendJson(res, 404, { error: 'Файл не найден.' });
+      return;
+    }
+
+    await unlink(join(UPLOADS_DIR, rawId)).catch(() => {});
+    entries.splice(index, 1);
+    await writeUploadsIndex();
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD, DELETE, OPTIONS');
+    sendJson(res, 405, { error: 'Метод не поддерживается.' });
+    return;
+  }
+
+  if (!/^[A-Za-z0-9._-]+$/.test(rawId)) {
+    sendJson(res, 404, { error: 'Not found' });
+    return;
+  }
+
+  const target = resolve(UPLOADS_DIR, rawId);
+  if (!target.startsWith(UPLOADS_DIR + sep)) {
+    sendJson(res, 404, { error: 'Not found' });
+    return;
+  }
+
+  let info;
+  try {
+    info = await stat(target);
+  } catch {
+    sendJson(res, 404, { error: 'Not found' });
+    return;
+  }
+  if (!info.isFile()) {
+    sendJson(res, 404, { error: 'Not found' });
+    return;
+  }
+
+  const ext = extname(target).toLowerCase();
+  const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+  const headers = {
+    'Content-Type': contentType,
+    'Content-Length': info.size,
+    // Имя файла случайное и содержимое не меняется — можно кешировать надолго.
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Content-Type-Options': 'nosniff',
+  };
+
+  if (req.method === 'HEAD') {
+    res.writeHead(200, headers);
+    res.end();
+    return;
+  }
+
+  res.writeHead(200, headers);
+  createReadStream(target).pipe(res);
+};
+
 const handleApi = async (req, res) => {
   if (req.method === 'GET' || req.method === 'HEAD') {
     const snapshot = await readSnapshot();
+    // ETag по времени изменения: приложение ВК при каждом запуске и опросе
+    // присылает его обратно и получает 304, а не многомегабайтный JSON.
+    // Раньше снимок с data URL картинками скачивался заново каждый раз —
+    // из-за этого новая версия появлялась с большой задержкой.
+    const etag = `"${snapshot.updatedAt ?? 'empty'}"`;
+    const ifNoneMatch = req.headers['if-none-match'];
+    if (req.method === 'GET' && ifNoneMatch === etag) {
+      res.writeHead(304, {
+        ETag: etag,
+        'Cache-Control': 'no-cache',
+      });
+      res.end();
+      return;
+    }
     // storage/dataMount/persistent — чтобы админка показала, переживут ли
     // правки пересоздание контейнера.
-    sendJson(res, 200, { ...snapshot, ...getStorageInfo() });
+    sendJson(res, 200, { ...snapshot, ...getStorageInfo() }, {
+      ETag: etag,
+      'Cache-Control': 'no-cache',
+    });
     return;
   }
 
@@ -2102,7 +2412,9 @@ const serveStatic = async (req, res, relativePath) => {
     'Cache-Control': isAsset
       ? 'public, max-age=31536000, immutable'
       : isIndex
-        ? 'no-cache'
+        ? // index.html не кешируем: иначе мобильный WebView ВК подолгу
+          // показывает старую сборку и не подхватывает новую версию.
+          'no-store, no-cache, must-revalidate'
         : 'public, max-age=3600',
     Vary: 'Accept-Encoding',
   };
@@ -2141,9 +2453,10 @@ const server = createServer(async (req, res) => {
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
-        Allow: 'GET, HEAD, PUT, POST, OPTIONS',
-        'Access-Control-Allow-Methods': 'GET, HEAD, PUT, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Password, Authorization',
+        Allow: 'GET, HEAD, PUT, POST, DELETE, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, HEAD, PUT, POST, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers':
+          'Content-Type, X-Admin-Password, X-File-Name, Authorization',
       });
       res.end();
       return;
@@ -2182,6 +2495,17 @@ const server = createServer(async (req, res) => {
 
     if (pathname === `${BASE_PATH}/api/rating`) {
       await handleRatingApi(req, res);
+      return;
+    }
+
+    if (pathname === `${BASE_PATH}/api/uploads`) {
+      await handleUploadsApi(req, res);
+      return;
+    }
+
+    if (pathname.startsWith(`${BASE_PATH}/api/uploads/`)) {
+      const id = pathname.slice(`${BASE_PATH}/api/uploads/`.length);
+      await handleUploadFile(req, res, id);
       return;
     }
 

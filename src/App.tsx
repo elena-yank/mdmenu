@@ -73,7 +73,7 @@ export const App = () => {
    */
   const closeModalRef = useRef<(section: string | null) => void>(() => {});
 
-  // Виджет сообщества ведёт на vk.ru/app<id>_-<group>#<раздел> — VK передаёт
+  // Виджет сообщества ведёт на vk.com/app<id>_-<group>#<раздел> — VK передаёт
   // фрагмент в параметре запуска `hash`, по нему сразу открываем нужное окно.
   useEffect(() => {
     const isKnownSection = (value: string | null): value is string =>

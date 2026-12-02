@@ -264,6 +264,31 @@ export const RatingEditor = ({ adminPassword }: { adminPassword: string }) => {
       setRefreshing(false);
       setDirty(false);
       setPeriodOpen(false);
+
+      const weights = fromDraft(draft);
+      // Сервер считает рейтинг сервисным ключом и не может прочитать
+      // участников опросов. Если за опросы дают баллы, повторяем расчёт в
+      // браузере пользовательским токеном ВК — тогда опросы тоже попадут
+      // в таблицу, а предупреждение исчезнет.
+      const pollsSkipped =
+        weights.poll > 0 &&
+        (result.warnings ?? []).some((warning) => /опрос/i.test(warning));
+
+      if (pollsSkipped) {
+        const recomputed = await refreshInBrowser();
+        if (!recomputed) {
+          setStatus({
+            kind: 'ok',
+            text:
+              'Рейтинг пересчитан и опубликован, но без опросов: сервер ' +
+              'считает рейтинг сервисным ключом, а VK отдаёт участников ' +
+              'опросов только пользовательскому токену. Откройте админку ' +
+              'внутри приложения ВКонтакте и обновите рейтинг ещё раз.',
+          });
+        }
+        return;
+      }
+
       setStatus({
         kind: 'ok',
         text:

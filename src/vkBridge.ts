@@ -722,22 +722,22 @@ type WidgetIconsResult =
   | { ok: false; message: string };
 
 /**
- * Гарантирует, что у плиток есть `icon_id` из коллекции нужного сообщества.
+ * Гарантирует, что у плиток есть `icon_id` из коллекции приложения.
  *
- * Готовые идентификаторы из `widgetIcons.json` берём, только если они
- * загружены в коллекцию этого же сообщества. Иначе (другое сообщество, пустой
- * файл, неполный набор) загружаем картинки ключом сообщества и запоминаем
- * результат на сессию — иначе VK отклоняет виджет с ошибкой
- * `tiles[0].icon_id is empty`.
+ * Готовые идентификаторы из `widgetIcons.json` берём, если набор полон и
+ * картинки загружены тем же приложением (`appId` в файле). Иначе (пустой
+ * файл, неполный набор, другое приложение) загружаем картинки ключом
+ * сообщества и запоминаем результат на сессию — иначе VK отклоняет виджет
+ * с ошибкой `tiles[0].icon_id is empty`.
  */
 const ensureWidgetIconIds = async (
   accessToken: string,
   groupId?: number,
-  options?: { force?: boolean },
+  options?: { force?: boolean; appId?: number },
 ): Promise<WidgetIconsResult> => {
   const targetGroupId = groupId ?? null;
 
-  if (!options?.force && hasWidgetIconsForGroup(groupId)) {
+  if (!options?.force && hasWidgetIconsForGroup(options?.appId)) {
     return { ok: true, ids: getStoredWidgetIconIds() };
   }
   if (uploadedWidgetIcons && uploadedWidgetIcons.groupId === targetGroupId) {
@@ -826,7 +826,9 @@ export const updateCommunityWidget = async (
       return { ok: false, reason: 'error', message: 'Ключ сообщества не получен.' };
     }
 
-    const icons = await ensureWidgetIconIds(accessToken, launch.groupId);
+    const icons = await ensureWidgetIconIds(accessToken, launch.groupId, {
+      appId: launch.appId,
+    });
 
     // Вызываем метод через VK Bridge: прямой `fetch` к api.vk.com из
     // мини-приложения блокируется CORS, и обновление всегда падало.
@@ -983,10 +985,10 @@ export const installCommunityWidget = async (
   }
 
   // Картинки для плиток: VK принимает только `icon_id`, поэтому перед показом
-  // предпросмотра загружаем их в коллекцию выбранного сообщества ключом
-  // сообщества. Готовые идентификаторы из `widgetIcons.json` годятся только
-  // для того сообщества, в коллекцию которого они загружены: `icon_id` чужой
-  // коллекции VK не находит и отклоняет виджет (`tiles[0].icon_id is empty`).
+  // предпросмотра загружаем их ключом сообщества. Если загрузка не удалась,
+  // `buildWidgetCode` возьмёт готовые идентификаторы из `widgetIcons.json`
+  // (если они загружены этим же приложением) — иначе VK отклонит виджет с
+  // ошибкой `tiles[0].icon_id is empty`.
   let iconIds: Record<string, string> | undefined;
   let iconWarning: string | undefined;
   if (await isMethodSupported('VKWebAppGetCommunityToken')) {
@@ -1006,6 +1008,7 @@ export const installCommunityWidget = async (
         // сообщества файл заполняли в прошлый раз.
         const icons = await ensureWidgetIconIds(tokenData.access_token, groupId, {
           force: true,
+          appId: launch.appId,
         });
         if (icons.ok) {
           iconIds = icons.ids;

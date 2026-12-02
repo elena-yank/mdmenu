@@ -7,6 +7,7 @@ import type {
 } from 'react';
 import { CONTENT_ASSETS } from '../data/assets';
 import { escapeHtml, sanitizeHtml } from '../data/html';
+import { uploadFile, useUploads } from '../data/uploads';
 import { readFileAsDataUrl } from './AdminFields';
 
 interface RichTextEditorProps {
@@ -76,6 +77,7 @@ export const RichTextEditor = ({
   placeholder,
   minHeight = 320,
 }: RichTextEditorProps) => {
+  const uploads = useUploads();
   const editorRef = useRef<HTMLDivElement | null>(null);
   const lastValueRef = useRef<string | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
@@ -615,7 +617,9 @@ export const RichTextEditor = ({
                 const file = event.target.files?.[0];
                 event.target.value = '';
                 if (file) {
-                  insertImage(await readFileAsDataUrl(file));
+                  // Картинка уходит в хранилище сервера, в HTML — ссылка.
+                  const uploaded = await uploadFile(file);
+                  insertImage(uploaded?.url ?? (await readFileAsDataUrl(file)));
                 }
               }}
             />
@@ -641,14 +645,29 @@ export const RichTextEditor = ({
             className="admin-rte__select"
             title="Картинка из галереи"
             value=""
-            onChange={(event) => insertImage(event.target.value)}
+            onChange={(event) => {
+              if (event.target.value) {
+                insertImage(event.target.value);
+              }
+            }}
           >
             <option value="">Галерея…</option>
-            {CONTENT_ASSETS.map((asset) => (
-              <option key={asset.url} value={asset.url}>
-                {asset.label}
-              </option>
-            ))}
+            {uploads.length > 0 ? (
+              <optgroup label="Загруженные на сервер">
+                {uploads.map((file) => (
+                  <option key={file.id} value={file.url}>
+                    {file.name}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+            <optgroup label="Готовые картинки">
+              {CONTENT_ASSETS.map((asset) => (
+                <option key={asset.url} value={asset.url}>
+                  {asset.label}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </div>
 

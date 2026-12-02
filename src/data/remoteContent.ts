@@ -99,13 +99,32 @@ const rememberStorage = (data: SnapshotPayload | null) => {
 /** Сведения о хранилище, уже известные этому сеансу (может быть `null`). */
 export const getStorageInfo = (): StorageInfo | null => storageInfo;
 
-/** Запрашивает сохранённый снимок. Бросает ошибку, если сервер недоступен. */
-const requestSnapshot = async (): Promise<SnapshotPayload | null> => {
+/**
+ * Запрашивает сохранённый снимок. Бросает ошибку, если сервер недоступен.
+ *
+ * При повторных запросах отправляет `If-None-Match` с уже применённой
+ * версией: если содержимое не менялось, сервер отвечает `304` без тела.
+ * Без этого приложение ВК при каждом запуске скачивало весь снимок заново
+ * и подолгу показывало старую версию.
+ */
+const requestSnapshot = async (
+  conditional = true,
+): Promise<SnapshotPayload | null> => {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (conditional && lastAppliedUpdatedAt) {
+    headers['If-None-Match'] = `"${lastAppliedUpdatedAt}"`;
+  }
+
   const response = await fetch(API_URL, {
     method: 'GET',
     cache: 'no-store',
-    headers: { Accept: 'application/json' },
+    headers,
   });
+
+  // 304 — содержимое не изменилось, применять нечего.
+  if (response.status === 304) {
+    return null;
+  }
 
   if (!response.ok) {
     throw new Error(`Сервер вернул ${response.status}`);
@@ -180,7 +199,7 @@ export const loadPublishedContent = async (): Promise<boolean> => {
  */
 export const detectStorage = async (): Promise<StorageInfo | null> => {
   try {
-    const data = await requestSnapshot();
+    const data = await requestSnapshot(false);
     rememberStorage(data);
     return storageInfo;
   } catch {
@@ -255,7 +274,7 @@ export const ensurePublished = async (password: string): Promise<void> => {
   let data: SnapshotPayload | null;
 
   try {
-    data = await requestSnapshot();
+    data = await requestSnapshot(false);
   } catch {
     // Сервер недоступен — публиковать некуда, работаем локально.
     return;
@@ -269,7 +288,7 @@ export const ensurePublished = async (password: string): Promise<void> => {
 };
 
 export type RatingActionResult =
-  | { ok: true }
+  | { ok: true; warnings?: string[] }
   | { ok: false; error: string; offline?: boolean };
 
 /**
@@ -329,7 +348,19 @@ const requestRating = async (
     applyRating(data.rating);
   }
 
-  return { ok: true };
+  // Предупреждения серверного расчёта: по ним админка понимает, что,
+  // например, опросы сервисным ключом прочитать не удалось, и можно
+  // пересчитать рейтинг в браузере пользовательским токеном.
+  const snapshot = (
+    data?.rating as { snapshot?: { warnings?: unknown } } | undefined
+  )?.snapshot;
+  const warnings = Array.isArray(snapshot?.warnings)
+    ? snapshot.warnings.filter(
+        (warning): warning is string => typeof warning === 'string',
+      )
+    : [];
+
+  return { ok: true, warnings };
 };
 
 /** Сохраняет, сколько баллов даёт каждая активность. */
@@ -694,7 +725,7 @@ export const clearRatingToken = (
  * Поддерживает содержимое в актуальном состоянии без перезагрузки страницы:
  * обновляет данные при возврате во вкладку/приложение и раз в минуту.
  */
-export const startContentSync = (intervalMs = 60000): (() => void) => {
+export const startContentSync = (intervalMs = 30000): (() => void) => {
   let stopped = false;
 
   const refresh = () => {

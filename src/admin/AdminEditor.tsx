@@ -26,6 +26,7 @@ import {
   publishContent,
 } from '../data/remoteContent';
 import type { StorageInfo } from '../data/remoteContent';
+import { migrateDataUrls, setUploadsPassword } from '../data/uploads';
 import { blocksToHtml, htmlToBlocks } from '../data/html';
 import { ModalBlocks } from '../components/ModalBlocks';
 import { RatingTable } from '../components/RatingTable';
@@ -90,6 +91,7 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
   // Первый вход в админку после появления серверного хранения: если на
   // сервере ещё пусто, публикуем правки, сохранённые в этом браузере.
   useEffect(() => {
+    setUploadsPassword(adminPassword);
     void ensurePublished(adminPassword);
   }, [adminPassword]);
 
@@ -164,13 +166,33 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
       return;
     }
     setSaving(true);
-    const result = await publishContent(draft, linkDraft, adminPassword);
+
+    // Переносим старые data URL в галерею сервера: иначе снимок остаётся
+    // тяжёлым и приложение ВК долго скачивает его при каждом запуске.
+    const migration = await migrateDataUrls(draft);
+    const nextContent = migration.value as ContentMap;
+    if (migration.replaced > 0) {
+      setDraft(nextContent);
+    }
+
+    const result = await publishContent(nextContent, linkDraft, adminPassword);
     setSaving(false);
 
     if (result.ok) {
+      const notes: string[] = [];
+      if (migration.replaced > 0) {
+        notes.push(`файлов перенесено в галерею сервера: ${migration.replaced}`);
+      }
+      if (migration.failed > 0) {
+        notes.push(
+          `не удалось загрузить: ${migration.failed} — они остались встроенными`,
+        );
+      }
       setStatus({
         kind: 'ok',
-        text: 'Содержимое опубликовано — изменения придут во все клиенты, включая приложение ВК.',
+        text:
+          'Содержимое опубликовано — изменения придут во все клиенты, включая приложение ВК.' +
+          (notes.length > 0 ? ` ${notes.join('; ')}.` : ''),
       });
       setDirty(false);
       void detectStorage().then((info) => info && setStorage(info));
@@ -551,9 +573,16 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
 export const AdminEditor = () => {
   const [password, setPassword] = useState<string | null>(null);
 
+  // Пароль нужен загрузке файлов: запоминаем его до монтирования редактора,
+  // иначе первые запросы галереи уйдут без авторизации.
+  const handleUnlock = (value: string) => {
+    setUploadsPassword(value);
+    setPassword(value);
+  };
+
   return password ? (
     <EditorScreen adminPassword={password} />
   ) : (
-    <AdminGate onUnlock={setPassword} />
+    <AdminGate onUnlock={handleUnlock} />
   );
 };

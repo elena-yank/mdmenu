@@ -90,6 +90,30 @@ const TOKEN_HINTS = {
   ].join('\n'),
 };
 
+/**
+ * Достаёт id приложения из ссылки загрузки: VK кладёт его в JWT-параметр
+ * `token`. Нужен, чтобы записать в `widgetIcons.json`, каким приложением
+ * загружены картинки: `icon_id` одного приложения не работает в виджете
+ * другого.
+ */
+const readAppIdFromUploadUrl = (uploadUrl) => {
+  try {
+    const token = new URL(uploadUrl).searchParams.get('token');
+    const payload = token?.split('.')[1];
+    if (!payload) {
+      return null;
+    }
+    const json = Buffer.from(
+      payload.replace(/-/g, '+').replace(/_/g, '/'),
+      'base64',
+    ).toString('utf8');
+    const appId = Number(JSON.parse(json).vk_app_id);
+    return Number.isInteger(appId) && appId > 0 ? appId : null;
+  } catch {
+    return null;
+  }
+};
+
 /** Вызов метода VK API ключом сообщества. */
 const callApi = async (method, params) => {
   const body = new URLSearchParams({
@@ -132,6 +156,7 @@ const uploadIcon = async (png, fileName) => {
     'appWidgets.getGroupImageUploadServer',
     { image_type: `${TILE_WIDTH}x${TILE_HEIGHT}` },
   );
+  const appId = readAppIdFromUploadUrl(uploadUrl);
 
   const form = new FormData();
   form.append('file', new Blob([png], { type: 'image/png' }), fileName);
@@ -158,29 +183,35 @@ const uploadIcon = async (png, fileName) => {
     image: Buffer.from(JSON.stringify(uploadResult)).toString('base64'),
   });
 
-  return saved.id;
+  return { id: saved.id, appId };
 };
 
 const main = async () => {
   const iconIds = {};
+  let appId = null;
 
   for (const icon of ICONS) {
     process.stdout.write(`→ ${icon.id} (${icon.file})… `);
 
     try {
       const png = await renderIcon(icon);
-      iconIds[icon.id] = await uploadIcon(png, `${icon.id}.png`);
-      console.log(iconIds[icon.id]);
+      const uploaded = await uploadIcon(png, `${icon.id}.png`);
+      iconIds[icon.id] = uploaded.id;
+      appId = appId ?? uploaded.appId;
+      console.log(uploaded.id);
     } catch (error) {
       console.log('ошибка');
       throw error;
     }
   }
 
-  await writeFile(ICONS_OUTPUT, `${JSON.stringify(iconIds, null, 2)}\n`, 'utf8');
+  // Новый формат: id приложения + картинки. Так приложение отличает свои
+  // `icon_id` от чужих и не подставляет картинки другого приложения.
+  const output = appId ? { appId, icons: iconIds } : iconIds;
+  await writeFile(ICONS_OUTPUT, `${JSON.stringify(output, null, 2)}\n`, 'utf8');
 
   console.log(`\nГотово. Идентификаторы записаны в ${path.relative(ROOT, ICONS_OUTPUT)}:`);
-  console.log(JSON.stringify(iconIds, null, 2));
+  console.log(JSON.stringify(output, null, 2));
   console.log('\nДальше: npm run build → переустановить виджет в сообществе.');
 };
 
