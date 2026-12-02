@@ -680,6 +680,41 @@ a.modal-contact__value:hover {
   margin-top: 4px;
 }
 
+/* Заголовки, цитаты и разделители внутри раздела. */
+.modal-section__content h2,
+.modal-section__content h3,
+.modal-section__content h4 {
+  margin: 0;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.modal-section__content h2 {
+  font-size: 22px;
+}
+
+.modal-section__content h3 {
+  font-size: 19px;
+}
+
+.modal-section__content h4 {
+  font-size: 17px;
+}
+
+.modal-section__quote {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--vkui--color_background_secondary);
+  color: var(--vkui--color_text_secondary);
+}
+
+.modal-section__divider {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--vkui--color_separator_primary);
+}
+
 .modal-section__table {
   display: flex;
   flex-direction: column;

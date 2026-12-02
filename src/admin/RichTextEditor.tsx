@@ -162,10 +162,31 @@ export const RichTextEditor = ({
     }
   };
 
-  const exec = (command: string, argument?: string) => {
+  /**
+   * Выполняет команду форматирования. Для подчёркивания и зачёркивания
+   * просим браузер создать семантические теги `<u>`/`<s>`: инлайн-стиль
+   * `text-decoration-line`, который появляется в Chromium, понимают не все
+   * клиенты, а теги переживают любую очистку HTML.
+   */
+  const exec = (command: string, argument?: string, useCss = true) => {
     restoreSelection();
-    document.execCommand('styleWithCSS', false, 'true');
+    document.execCommand('styleWithCSS', false, useCss ? 'true' : 'false');
     document.execCommand(command, false, argument);
+    emitChange();
+    rememberSelection();
+  };
+
+  /**
+   * Превращает текущий абзац в заголовок (или обратно в обычный текст).
+   * Аргумент в угловых скобках понимают и Chromium, и WebKit/Gecko.
+   */
+  const applyFormatBlock = (tag: 'h2' | 'h3' | 'p') => {
+    restoreSelection();
+    document.execCommand('styleWithCSS', false, 'false');
+    const applied = document.execCommand('formatBlock', false, `<${tag}>`);
+    if (!applied) {
+      document.execCommand('formatBlock', false, tag);
+    }
     emitChange();
     rememberSelection();
   };
@@ -513,21 +534,23 @@ export const RichTextEditor = ({
         </div>
 
         <div className="admin-rte__group">
-          {tool('B', 'Жирный', () => exec('bold'), 'admin-rte__btn--bold')}
-          {tool('I', 'Курсив', () => exec('italic'), 'admin-rte__btn--italic')}
+          {tool('B', 'Жирный', () => exec('bold', undefined, false), 'admin-rte__btn--bold')}
+          {tool('I', 'Курсив', () => exec('italic', undefined, false), 'admin-rte__btn--italic')}
           {tool(
             'U',
             'Подчёркнутый',
-            () => exec('underline'),
+            () => exec('underline', undefined, false),
             'admin-rte__btn--underline',
           )}
-          {tool('S', 'Зачёркнутый', () => exec('strikeThrough'))}
+          {tool('S', 'Зачёркнутый', () =>
+            exec('strikeThrough', undefined, false),
+          )}
         </div>
 
         <div className="admin-rte__group">
-          {tool('H2', 'Заголовок', () => exec('formatBlock', 'h2'))}
-          {tool('H3', 'Подзаголовок', () => exec('formatBlock', 'h3'))}
-          {tool('¶', 'Обычный текст', () => exec('formatBlock', 'p'))}
+          {tool('H2', 'Заголовок', () => applyFormatBlock('h2'))}
+          {tool('H3', 'Подзаголовок', () => applyFormatBlock('h3'))}
+          {tool('¶', 'Обычный текст', () => applyFormatBlock('p'))}
         </div>
 
         <div className="admin-rte__group">

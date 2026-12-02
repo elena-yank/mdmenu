@@ -138,6 +138,14 @@ const ALLOWED_STYLE_PROPS = new Set([
   'font-weight',
   'font-style',
   'text-decoration',
+  // Chromium для кнопки «Подчёркнутый» создаёт именно `text-decoration-line`
+  // (а не `text-decoration`), поэтому без этих свойств форматирование
+  // пропадало при очистке HTML на публичной странице.
+  'text-decoration-line',
+  'text-decoration-color',
+  'text-decoration-style',
+  'text-decoration-thickness',
+  'text-underline-offset',
   'text-align',
   'padding',
   'border-radius',
@@ -422,22 +430,45 @@ const sectionCellToHtml = (image: SectionImage): string => {
   return imageToHtml(image.src, image.alt, image.caption, image.href);
 };
 
-/** Превращает абзац или список раздела в HTML. */
+/** Уровень заголовка внутри раздела: только 2, 3 или 4. */
+const headingLevel = (level?: number): 2 | 3 | 4 =>
+  level === 3 ? 3 : level === 4 ? 4 : 2;
+
+/** Превращает элемент содержимого раздела в HTML. */
 const sectionContentToHtml = (block: SectionContent): string => {
-  if (block.type === 'text') {
-    const html = block.html ?? multilineToHtml(block.text);
-    return html ? `<p>${html}</p>` : '';
+  switch (block.type) {
+    case 'text': {
+      const html = block.html ?? multilineToHtml(block.text);
+      return html ? `<p>${html}</p>` : '';
+    }
+    case 'heading': {
+      const level = headingLevel(block.level);
+      const html = block.html ?? multilineToHtml(block.text);
+      return html ? `<h${level}>${html}</h${level}>` : '';
+    }
+    case 'quote': {
+      const html = block.html ?? multilineToHtml(block.text);
+      return html ? `<blockquote>${html}</blockquote>` : '';
+    }
+    case 'image':
+      return imageToHtml(block.src, block.alt, block.caption, block.href);
+    case 'divider':
+      return '<hr>';
+    case 'list': {
+      const items = block.items
+        .map((item, index) => {
+          const html = block.itemsHtml?.[index] ?? escapeHtml(item);
+          return `<li>${html}</li>`;
+        })
+        .join('');
+      if (!items) {
+        return '';
+      }
+      return block.ordered ? `<ol>${items}</ol>` : `<ul>${items}</ul>`;
+    }
+    default:
+      return '';
   }
-  const items = block.items
-    .map((item, index) => {
-      const html = block.itemsHtml?.[index] ?? escapeHtml(item);
-      return `<li>${html}</li>`;
-    })
-    .join('');
-  if (!items) {
-    return '';
-  }
-  return block.ordered ? `<ol>${items}</ol>` : `<ul>${items}</ul>`;
 };
 
 const sectionToHtml = (node: SectionNode): string => {
@@ -687,6 +718,54 @@ const parseSection = (details: Element): SectionNode => {
     }
   };
 
+  const addHeading = (element: Element) => {
+    const text = nodeText(element).trim();
+    if (!text) {
+      return;
+    }
+    const level = Number(element.tagName.slice(1));
+    content.push({
+      type: 'heading',
+      text,
+      level: headingLevel(level),
+      ...(hasInlineMarkup(element) ? { html: element.innerHTML } : {}),
+    });
+  };
+
+  const addQuote = (element: Element) => {
+    const text = nodeText(element).trim();
+    if (!text) {
+      return;
+    }
+    content.push({
+      type: 'quote',
+      text,
+      ...(hasInlineMarkup(element) ? { html: element.innerHTML } : {}),
+    });
+  };
+
+  const addDivider = () => {
+    content.push({ type: 'divider' });
+  };
+
+  /** Разбирает заголовок, цитату или разделитель внутри раздела. */
+  const addElementContent = (element: Element): boolean => {
+    const tag = element.tagName.toLowerCase();
+    if (/^h[1-6]$/.test(tag)) {
+      addHeading(element);
+      return true;
+    }
+    if (tag === 'blockquote') {
+      addQuote(element);
+      return true;
+    }
+    if (tag === 'hr') {
+      addDivider();
+      return true;
+    }
+    return false;
+  };
+
   const addList = (list: Element) => {
     const items = Array.from(list.children).filter(
       (entry) => entry.tagName.toLowerCase() === 'li',
@@ -739,9 +818,11 @@ const parseSection = (details: Element): SectionNode => {
   // Берём все узлы, включая текстовые: браузер часто оставляет текст после
   // списка «голым» текстовым узлом, и раньше он пропадал.
   const bodyTag = body.tagName.toLowerCase();
-  const bodyChildren = ['ul', 'ol', 'p', 'figure'].includes(bodyTag)
-    ? [body]
-    : Array.from(body.childNodes);
+  const bodyChildren =
+    ['ul', 'ol', 'p', 'figure', 'blockquote', 'hr'].includes(bodyTag) ||
+    /^h[1-6]$/.test(bodyTag)
+      ? [body]
+      : Array.from(body.childNodes);
 
   for (const childNode of bodyChildren) {
     if (childNode.nodeType === 3) {
@@ -776,6 +857,9 @@ const parseSection = (details: Element): SectionNode => {
       if (image) {
         (node.images ??= []).push(image);
       }
+      continue;
+    }
+    if (addElementContent(child)) {
       continue;
     }
     if (tag !== 'div') {
@@ -861,7 +945,7 @@ const parseSection = (details: Element): SectionNode => {
           addListOrFiles(entry);
         } else if (entryTag === 'details') {
           (node.children ??= []).push(parseSection(entry));
-        } else {
+        } else if (!addElementContent(entry)) {
           const entryText = nodeText(entry).trim();
           if (entryText) {
             addText(entryText);
@@ -894,7 +978,7 @@ const parseSection = (details: Element): SectionNode => {
           nodeText(entry).trim(),
           hasInlineMarkup(entry) ? entry.innerHTML : undefined,
         );
-      } else {
+      } else if (!addElementContent(entry)) {
         const entryText = nodeText(entry).trim();
         if (entryText) {
           addText(entryText);
@@ -903,9 +987,9 @@ const parseSection = (details: Element): SectionNode => {
     }
   }
 
-  // Порядок «текст → список → текст» имеет смысл только если в разделе
-  // есть список; иначе достаточно `text`/`textHtml`.
-  if (content.some((block) => block.type === 'list')) {
+  // Сохраняем порядок всех элементов раздела: абзацы, заголовки, списки,
+  // цитаты и разделители. Если содержимое пустое, остаются `text`/`textHtml`.
+  if (content.length > 0) {
     node.content = content;
   }
   return node;

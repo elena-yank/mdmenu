@@ -96,7 +96,22 @@ const migrateSection = (node: SectionNode): SectionNode => {
   const { keep, names } = splitAttachments(attachments);
   next.attachments = keep.length > 0 ? keep : undefined;
   if (names.length > 0) {
-    next.content = [...(node.content ?? []), { type: 'list', items: names }];
+    // Пункты без ссылки не выбрасываем: показываем их списком после текста,
+    // который уже был в разделе (старые данные хранили только `text`).
+    const existing =
+      node.content ??
+      (node.text
+        ? [
+            {
+              type: 'text' as const,
+              text: node.text,
+              ...(node.textHtml ? { html: node.textHtml } : {}),
+            },
+          ]
+        : []);
+    next.content = [...existing, { type: 'list', items: names }];
+    next.text = undefined;
+    next.textHtml = undefined;
   }
   return next;
 };

@@ -31,23 +31,41 @@ const cloneSectionRow = (row: SectionRow): SectionRow => ({
   right: row.right ? { ...row.right } : undefined,
 });
 
-/**
- * Обновляет текст раздела, не теряя списки, сохранённые из визуального
- * редактора: списки остаются на месте, текст заменяется одним абзацем.
- */
-const textPatch = (node: SectionNode, value: string): Partial<SectionNode> => {
-  const content = node.content;
-  if (!content || !content.some((block) => block.type === 'list')) {
-    return { text: value, textHtml: undefined };
+/** Названия элементов, которые можно добавить внутрь раздела. */
+const CONTENT_LABELS: Record<SectionContent['type'], string> = {
+  text: 'Абзац текста',
+  heading: 'Заголовок',
+  list: 'Список',
+  image: 'Изображение',
+  quote: 'Цитата',
+  divider: 'Разделитель',
+};
+
+const CONTENT_TYPES: SectionContent['type'][] = [
+  'text',
+  'heading',
+  'list',
+  'image',
+  'quote',
+  'divider',
+];
+
+/** Создаёт пустой элемент содержимого раздела. */
+const createContentBlock = (type: SectionContent['type']): SectionContent => {
+  switch (type) {
+    case 'text':
+      return { type: 'text', text: '' };
+    case 'heading':
+      return { type: 'heading', text: '', level: 2 };
+    case 'list':
+      return { type: 'list', items: [''] };
+    case 'image':
+      return { type: 'image', src: '', alt: '' };
+    case 'quote':
+      return { type: 'quote', text: '' };
+    case 'divider':
+      return { type: 'divider' };
   }
-  const lists = content.filter(
-    (block): block is Extract<SectionContent, { type: 'list' }> =>
-      block.type === 'list',
-  );
-  const nextContent: SectionContent[] = value.trim()
-    ? [{ type: 'text', text: value }, ...lists]
-    : lists;
-  return { text: value, textHtml: undefined, content: nextContent };
 };
 
 interface SectionNodeEditorProps {
@@ -293,6 +311,185 @@ const SectionImageEditor = ({
   </div>
 );
 
+/**
+ * Редактор одного элемента содержимого раздела: абзаца, заголовка, списка,
+ * картинки, цитаты или разделителя. Элементы можно двигать и удалять.
+ */
+const SectionContentItemEditor = ({
+  block,
+  index,
+  total,
+  onChange,
+  onDelete,
+  onMoveUp,
+  onMoveDown,
+}: {
+  block: SectionContent;
+  index: number;
+  total: number;
+  onChange: (block: SectionContent) => void;
+  onDelete: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+}) => (
+  <div className="admin-row">
+    <div className="admin-row__head">
+      <span className="admin-row__badge">
+        {CONTENT_LABELS[block.type]} {index + 1} из {total}
+      </span>
+      <div className="admin-row__tools">
+        {onMoveUp ? (
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            onClick={onMoveUp}
+            title="Переместить выше"
+          >
+            ↑
+          </button>
+        ) : null}
+        {onMoveDown ? (
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            onClick={onMoveDown}
+            title="Переместить ниже"
+          >
+            ↓
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="admin-btn admin-btn--ghost admin-btn--small"
+          onClick={onDelete}
+        >
+          Удалить
+        </button>
+      </div>
+    </div>
+
+    {block.type === 'text' ? (
+      <TextArea
+        value={block.text}
+        onChange={(text) => onChange({ type: 'text', text })}
+        placeholder="Текст абзаца"
+      />
+    ) : null}
+
+    {block.type === 'quote' ? (
+      <TextArea
+        value={block.text}
+        onChange={(text) => onChange({ type: 'quote', text })}
+        placeholder="Текст цитаты"
+      />
+    ) : null}
+
+    {block.type === 'heading' ? (
+      <>
+        <TextInput
+          value={block.text}
+          onChange={(text) => onChange({ ...block, text, html: undefined })}
+          placeholder="Текст заголовка"
+        />
+        <select
+          className="admin-select"
+          value={String(block.level ?? 2)}
+          onChange={(event) =>
+            onChange({
+              ...block,
+              level: Number(event.target.value) as 2 | 3 | 4,
+            })
+          }
+        >
+          <option value="2">Заголовок 2 уровня</option>
+          <option value="3">Заголовок 3 уровня</option>
+          <option value="4">Заголовок 4 уровня</option>
+        </select>
+      </>
+    ) : null}
+
+    {block.type === 'list' ? (
+      <div className="admin-parts">
+        <select
+          className="admin-select"
+          value={block.ordered ? '1' : '0'}
+          onChange={(event) =>
+            onChange({ ...block, ordered: event.target.value === '1' })
+          }
+        >
+          <option value="0">Маркированный список</option>
+          <option value="1">Нумерованный список</option>
+        </select>
+        {block.items.map((item, itemIndex) => (
+          <div key={itemIndex} className="admin-line">
+            <TextInput
+              value={item}
+              onChange={(value) =>
+                onChange({
+                  ...block,
+                  items: block.items.map((entry, i) =>
+                    i === itemIndex ? value : entry,
+                  ),
+                })
+              }
+              placeholder="Пункт списка"
+            />
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost admin-btn--small"
+              onClick={() =>
+                onChange({
+                  ...block,
+                  items: block.items.filter((_, i) => i !== itemIndex),
+                })
+              }
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="admin-btn admin-btn--small"
+          onClick={() => onChange({ ...block, items: [...block.items, ''] })}
+        >
+          + Пункт
+        </button>
+      </div>
+    ) : null}
+
+    {block.type === 'image' ? (
+      <>
+        <ImageField
+          value={block.src}
+          onChange={(src) => onChange({ ...block, src })}
+          label="Картинка"
+        />
+        <TextInput
+          value={block.alt ?? ''}
+          onChange={(alt) => onChange({ ...block, alt })}
+          placeholder="Alt-текст"
+        />
+        <TextInput
+          value={block.caption ?? ''}
+          onChange={(caption) => onChange({ ...block, caption })}
+          placeholder="Подпись под картинкой"
+        />
+        <TextInput
+          type="url"
+          value={block.href ?? ''}
+          onChange={(href) => onChange({ ...block, href })}
+          placeholder="Ссылка при клике (необязательно)"
+        />
+      </>
+    ) : null}
+
+    {block.type === 'divider' ? (
+      <p className="admin-hint">Горизонтальная линия-разделитель.</p>
+    ) : null}
+  </div>
+);
+
 const SectionNodeEditor = ({
   node,
   depth,
@@ -307,6 +504,30 @@ const SectionNodeEditor = ({
   const attachments = node.attachments ?? [];
 
   const update = (patch: Partial<SectionNode>) => onChange({ ...node, ...patch });
+
+  // Содержимое раздела: сохранённые элементы по порядку или старый текст,
+  // который показываем как первый абзац. При любом редактировании элементы
+  // переносятся в `content`, поэтому текст и списки больше не конфликтуют.
+  const storedContent = node.content ?? [];
+  const contentItems: SectionContent[] =
+    storedContent.length > 0
+      ? storedContent
+      : node.text
+        ? [
+            {
+              type: 'text',
+              text: node.text,
+              ...(node.textHtml ? { html: node.textHtml } : {}),
+            },
+          ]
+        : [];
+
+  const setContent = (items: SectionContent[]) =>
+    update({
+      content: items.length > 0 ? items : undefined,
+      text: undefined,
+      textHtml: undefined,
+    });
 
   return (
     <div
@@ -356,18 +577,55 @@ const SectionNodeEditor = ({
         onChange={(value) => update({ title: value, titleHtml: undefined })}
         placeholder="Заголовок строки, по которому нажимают"
       />
-      <TextArea
-        value={node.text ?? ''}
-        onChange={(value) => update(textPatch(node, value))}
-        placeholder="Текст под заголовком (необязательно)"
-        rows={2}
-      />
-      {node.content && node.content.some((block) => block.type === 'list') ? (
-        <p className="admin-hint">
-          В разделе есть список из визуального редактора — он сохранится, а
-          текст выше будет показан перед ним.
-        </p>
-      ) : null}
+      <div className="admin-rows">
+        <div className="admin-rows__head">
+          <span className="admin-rows__title">
+            Содержимое раздела · {contentItems.length}
+          </span>
+        </div>
+
+        {contentItems.map((block, index) => (
+          <SectionContentItemEditor
+            key={index}
+            block={block}
+            index={index}
+            total={contentItems.length}
+            onChange={(next) =>
+              setContent(
+                contentItems.map((item, i) => (i === index ? next : item)),
+              )
+            }
+            onDelete={() =>
+              setContent(contentItems.filter((_, i) => i !== index))
+            }
+            onMoveUp={
+              index > 0
+                ? () => setContent(swap(contentItems, index, index - 1))
+                : undefined
+            }
+            onMoveDown={
+              index < contentItems.length - 1
+                ? () => setContent(swap(contentItems, index, index + 1))
+                : undefined
+            }
+          />
+        ))}
+
+        <div className="admin-add__buttons">
+          {CONTENT_TYPES.map((type) => (
+            <button
+              key={type}
+              type="button"
+              className="admin-btn admin-btn--small"
+              onClick={() =>
+                setContent([...contentItems, createContentBlock(type)])
+              }
+            >
+              + {CONTENT_LABELS[type]}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="admin-section-node__actions">
         <button

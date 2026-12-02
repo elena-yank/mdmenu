@@ -119,35 +119,84 @@ const SectionListItem = ({
     <li>{text}</li>
   );
 
-/** Абзацы и списки раздела в том порядке, в котором их набрали. */
+/**
+ * Элементы раздела в том порядке, в котором их набрали или добавили
+ * в редакторе: абзацы, заголовки, списки, картинки, цитаты, разделители.
+ */
 const SectionContentView = ({ content }: { content: SectionContent[] }) => (
   <div className="modal-section__content">
     {content.map((block, index) => {
-      if (block.type === 'text') {
-        return block.html ? (
-          <p
-            key={index}
-            className="modal-section__text"
-            dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.html) }}
-          />
-        ) : (
-          <p key={index} className="modal-section__text">
-            {block.text}
-          </p>
-        );
+      switch (block.type) {
+        case 'text':
+          return block.html ? (
+            <p
+              key={index}
+              className="modal-section__text"
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.html) }}
+            />
+          ) : (
+            <p key={index} className="modal-section__text">
+              {block.text}
+            </p>
+          );
+        case 'heading': {
+          const HeadingTag =
+            block.level === 3 ? 'h3' : block.level === 4 ? 'h4' : 'h2';
+          return block.html ? (
+            <HeadingTag
+              key={index}
+              className="modal-section__heading"
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.html) }}
+            />
+          ) : (
+            <HeadingTag key={index} className="modal-section__heading">
+              {block.text}
+            </HeadingTag>
+          );
+        }
+        case 'quote':
+          return block.html ? (
+            <blockquote
+              key={index}
+              className="modal-section__quote"
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.html) }}
+            />
+          ) : (
+            <blockquote key={index} className="modal-section__quote">
+              {block.text}
+            </blockquote>
+          );
+        case 'image':
+          return (
+            <SectionImageView
+              key={index}
+              image={{
+                src: block.src,
+                alt: block.alt,
+                caption: block.caption,
+                href: block.href,
+              }}
+            />
+          );
+        case 'divider':
+          return <hr key={index} className="modal-section__divider" />;
+        case 'list': {
+          const items = block.items.map((item, itemIndex) => (
+            <SectionListItem
+              key={itemIndex}
+              text={item}
+              html={block.itemsHtml?.[itemIndex]}
+            />
+          ));
+          return block.ordered ? (
+            <ol key={index}>{items}</ol>
+          ) : (
+            <ul key={index}>{items}</ul>
+          );
+        }
+        default:
+          return null;
       }
-      const items = block.items.map((item, itemIndex) => (
-        <SectionListItem
-          key={itemIndex}
-          text={item}
-          html={block.itemsHtml?.[itemIndex]}
-        />
-      ));
-      return block.ordered ? (
-        <ol key={index}>{items}</ol>
-      ) : (
-        <ul key={index}>{items}</ul>
-      );
     })}
   </div>
 );
