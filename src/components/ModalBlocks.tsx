@@ -106,6 +106,7 @@ const SectionImageView = ({ image }: { image: SectionImage }) => {
 const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
   const hasContent =
     Boolean(node.text) ||
+    Boolean(node.textHtml) ||
     Boolean(node.images?.length) ||
     Boolean(node.children?.length) ||
     Boolean(node.rows?.length) ||
@@ -116,11 +117,26 @@ const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
       className={`modal-section modal-section--depth-${Math.min(depth, 3)}`}
     >
       <summary className="modal-section__summary">
-        {node.title || 'Без названия'}
+        {node.titleHtml ? (
+          <span
+            dangerouslySetInnerHTML={{
+              __html: sanitizeHtml(node.titleHtml),
+            }}
+          />
+        ) : (
+          node.title || 'Без названия'
+        )}
       </summary>
       {hasContent ? (
         <div className="modal-section__body">
-          {node.text ? (
+          {node.textHtml ? (
+            <p
+              className="modal-section__text"
+              dangerouslySetInnerHTML={{
+                __html: sanitizeHtml(node.textHtml),
+              }}
+            />
+          ) : node.text ? (
             <p className="modal-section__text">{node.text}</p>
           ) : null}
 
@@ -142,7 +158,14 @@ const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
                   ) : (
                     <div className="modal-section__cell modal-section__cell--empty" />
                   )}
-                  {row.text ? (
+                  {row.textHtml ? (
+                    <div
+                      className="modal-section__rowtext"
+                      dangerouslySetInnerHTML={{
+                        __html: sanitizeHtml(row.textHtml),
+                      }}
+                    />
+                  ) : row.text ? (
                     <div className="modal-section__rowtext">{row.text}</div>
                   ) : null}
                 </div>

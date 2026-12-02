@@ -424,14 +424,19 @@ const sectionToHtml = (node: SectionNode): string => {
   const rows = (node.rows ?? [])
     .map((row) => {
       const cells = `${sectionCellToHtml(row.left)}${row.right ? sectionCellToHtml(row.right) : ''}`;
-      const text = row.text ? `<p>${multilineToHtml(row.text)}</p>` : '';
+      const rowText =
+        row.textHtml ?? (row.text ? multilineToHtml(row.text) : '');
+      const text = rowText ? `<p>${rowText}</p>` : '';
       return `<div>${cells}${text}</div>`;
     })
     .join('');
   const children = (node.children ?? []).map(sectionToHtml).join('');
-  const text = node.text ? `<p>${multilineToHtml(node.text)}</p>` : '';
+  const nodeTextContent =
+    node.textHtml ?? (node.text ? multilineToHtml(node.text) : '');
+  const text = nodeTextContent ? `<p>${nodeTextContent}</p>` : '';
   const files = node.attachments ? attachmentsToHtml(node.attachments) : '';
-  return `<details><summary>${escapeHtml(node.title)}</summary><div>${text}${images}${rows}${children}${files}</div></details>`;
+  const summary = node.titleHtml ?? escapeHtml(node.title);
+  return `<details><summary>${summary}</summary><div>${text}${images}${rows}${children}${files}</div></details>`;
 };
 
 const blockToHtml = (block: ModalBlock): string => {
@@ -620,6 +625,9 @@ const parseSection = (details: Element): SectionNode => {
     id: createId(),
     title: summary ? textOf(summary) : '',
   };
+  if (summary && hasInlineMarkup(summary)) {
+    node.titleHtml = summary.innerHTML;
+  }
   const body = Array.from(details.children).find(
     (child) => child.tagName.toLowerCase() !== 'summary',
   );
@@ -644,6 +652,13 @@ const parseSection = (details: Element): SectionNode => {
       const text = nodeText(child).trim();
       if (text) {
         node.text = node.text ? `${node.text}\n${text}` : text;
+      }
+      // Форматирование (жирный, курсив, ссылки) сохраняем отдельно:
+      // в поле `text` остаётся чистый текст для редактора блоков.
+      if (hasInlineMarkup(child)) {
+        node.textHtml = node.textHtml
+          ? `${node.textHtml}<br>${child.innerHTML}`
+          : child.innerHTML;
       }
       continue;
     }
@@ -690,6 +705,9 @@ const parseSection = (details: Element): SectionNode => {
       const text = textOf(textElement ?? null);
       if (text) {
         row.text = text;
+      }
+      if (textElement && hasInlineMarkup(textElement)) {
+        row.textHtml = textElement.innerHTML;
       }
       (node.rows ??= []).push(row);
       continue;

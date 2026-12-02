@@ -92,6 +92,8 @@ export interface SectionRow {
   left: SectionImage;
   right?: SectionImage;
   text?: string;
+  /** HTML-вариант текста с форматированием из визуального редактора. */
+  textHtml?: string;
 }
 
 /**
@@ -104,8 +106,12 @@ export interface SectionRow {
 export interface SectionNode {
   id: string;
   title: string;
+  /** HTML-вариант заголовка с форматированием из визуального редактора. */
+  titleHtml?: string;
   /** Текст, который показывается сразу под заголовком раздела. */
   text?: string;
+  /** HTML-вариант текста с форматированием из визуального редактора. */
+  textHtml?: string;
   /** Отдельные изображения внутри раздела (не таблица со строками). */
   images?: SectionImage[];
   children?: SectionNode[];

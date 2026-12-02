@@ -185,7 +185,7 @@ const SectionRowEditor = ({
 
       <TextArea
         value={row.text ?? ''}
-        onChange={(value) => update({ text: value })}
+        onChange={(value) => update({ text: value, textHtml: undefined })}
         placeholder="Текст под изображениями (на всю ширину таблицы)"
       />
     </div>
@@ -329,12 +329,12 @@ const SectionNodeEditor = ({
 
       <TextInput
         value={node.title}
-        onChange={(value) => update({ title: value })}
+        onChange={(value) => update({ title: value, titleHtml: undefined })}
         placeholder="Заголовок строки, по которому нажимают"
       />
       <TextArea
         value={node.text ?? ''}
-        onChange={(value) => update({ text: value })}
+        onChange={(value) => update({ text: value, textHtml: undefined })}
         placeholder="Текст под заголовком (необязательно)"
         rows={2}
       />

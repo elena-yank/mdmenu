@@ -170,6 +170,42 @@ export const RichTextEditor = ({
     rememberSelection();
   };
 
+  /**
+   * Убирает ссылку, которая после превращения текста в список обернула
+   * весь пункт целиком. Иначе каждый пункт списка становится ссылкой.
+   * Ссылки внутри пункта (часть текста) остаются нетронутыми.
+   */
+  const unwrapListItemLinks = (): boolean => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return false;
+    }
+    let changed = false;
+    editor.querySelectorAll('li a').forEach((link) => {
+      const item = link.closest('li');
+      if (!item) {
+        return;
+      }
+      const linkText = (link.textContent ?? '').replace(/\s+/g, ' ').trim();
+      const itemText = (item.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (linkText && linkText === itemText) {
+        link.replaceWith(...Array.from(link.childNodes));
+        changed = true;
+      }
+    });
+    return changed;
+  };
+
+  const applyList = (command: 'insertUnorderedList' | 'insertOrderedList') => {
+    exec(command);
+    // exec уже сообщил об изменении; если ссылки были сняты — сообщаем ещё
+    // раз, чтобы блоки сохранились без «ссылочных» пунктов списка.
+    if (unwrapListItemLinks()) {
+      emitChange();
+      rememberSelection();
+    }
+  };
+
   const applyFontSize = (size: number) => {
     const editor = editorRef.current;
     if (!editor) {
@@ -473,10 +509,10 @@ export const RichTextEditor = ({
 
         <div className="admin-rte__group">
           {tool('• Список', 'Маркированный список', () =>
-            exec('insertUnorderedList'),
+            applyList('insertUnorderedList'),
           )}
           {tool('1. Список', 'Нумерованный список', () =>
-            exec('insertOrderedList'),
+            applyList('insertOrderedList'),
           )}
         </div>
 
