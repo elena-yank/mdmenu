@@ -479,6 +479,24 @@ const sectionContentToHtml = (block: SectionContent): string => {
       const style = styleAttr(block.style);
       return block.ordered ? `<ol${style}>${items}</ol>` : `<ul${style}>${items}</ul>`;
     }
+    case 'textTable': {
+      const headRow = block.header ? block.rows[0] : undefined;
+      const bodyRows = block.header ? block.rows.slice(1) : block.rows;
+      const head = headRow
+        ? `<thead><tr>${headRow
+            .map((cell) => `<th>${escapeHtml(cell)}</th>`)
+            .join('')}</tr></thead>`
+        : '';
+      const body = bodyRows
+        .map(
+          (row) =>
+            `<tr>${row
+              .map((cell) => `<td>${escapeHtml(cell)}</td>`)
+              .join('')}</tr>`,
+        )
+        .join('');
+      return `<table${styleAttr(block.style)}>${head}<tbody>${body}</tbody></table>`;
+    }
     case 'table':
       return sectionRowsToHtml(block.rows);
     case 'attachments':
@@ -765,7 +783,34 @@ const parseSection = (details: Element): SectionNode => {
     content.push({ type: 'divider' });
   };
 
-  /** Разбирает заголовок, цитату или разделитель внутри раздела. */
+  /** Разбирает обычную HTML-таблицу в текстовую таблицу раздела. */
+  const parseTextTable = (table: Element): SectionContent | null => {
+    const rowElements = Array.from(table.querySelectorAll('tr')).filter(
+      (row) => row.closest('table') === table,
+    );
+    const rows = rowElements
+      .map((row) =>
+        Array.from(row.children)
+          .filter((cell) =>
+            ['td', 'th'].includes(cell.tagName.toLowerCase()),
+          )
+          .map((cell) => nodeText(cell).trim()),
+      )
+      .filter((row) => row.length > 0);
+    if (rows.length === 0) {
+      return null;
+    }
+    const header = Array.from(rowElements[0]?.children ?? []).some(
+      (cell) => cell.tagName.toLowerCase() === 'th',
+    );
+    return {
+      type: 'textTable',
+      rows,
+      ...(header ? { header: true } : {}),
+    };
+  };
+
+  /** Разбирает заголовок, цитату, разделитель или таблицу. */
   const addElementContent = (element: Element): boolean => {
     const tag = element.tagName.toLowerCase();
     if (/^h[1-6]$/.test(tag)) {
@@ -778,6 +823,13 @@ const parseSection = (details: Element): SectionNode => {
     }
     if (tag === 'hr') {
       addDivider();
+      return true;
+    }
+    if (tag === 'table') {
+      const table = parseTextTable(element);
+      if (table) {
+        content.push(table);
+      }
       return true;
     }
     return false;
@@ -838,8 +890,9 @@ const parseSection = (details: Element): SectionNode => {
   // списка «голым» текстовым узлом, и раньше он пропадал.
   const bodyTag = body.tagName.toLowerCase();
   const bodyChildren =
-    ['ul', 'ol', 'p', 'figure', 'blockquote', 'hr'].includes(bodyTag) ||
-    /^h[1-6]$/.test(bodyTag)
+    ['ul', 'ol', 'p', 'figure', 'blockquote', 'hr', 'table'].includes(
+      bodyTag,
+    ) || /^h[1-6]$/.test(bodyTag)
       ? [body]
       : Array.from(body.childNodes);
 

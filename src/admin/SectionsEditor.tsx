@@ -33,6 +33,7 @@ const cloneSectionRow = (row: SectionRow): SectionRow => ({
 
 type TableContent = Extract<SectionContent, { type: 'table' }>;
 type AttachmentsContent = Extract<SectionContent, { type: 'attachments' }>;
+type TextTableContent = Extract<SectionContent, { type: 'textTable' }>;
 
 /** Названия элементов, которые можно добавить внутрь раздела. */
 const CONTENT_LABELS: Record<SectionContent['type'], string> = {
@@ -42,7 +43,8 @@ const CONTENT_LABELS: Record<SectionContent['type'], string> = {
   image: 'Изображение',
   quote: 'Цитата',
   divider: 'Разделитель',
-  table: 'Таблица',
+  table: 'Таблица с картинками',
+  textTable: 'Текстовая таблица',
   attachments: 'Прикреплённые файлы',
   section: 'Подраздел',
 };
@@ -55,6 +57,7 @@ const CONTENT_TYPES: SectionContent['type'][] = [
   'quote',
   'divider',
   'table',
+  'textTable',
   'attachments',
   'section',
 ];
@@ -120,6 +123,15 @@ const createContentBlock = (type: SectionContent['type']): SectionContent => {
       return { type: 'divider' };
     case 'table':
       return { type: 'table', rows: [createSectionRow()] };
+    case 'textTable':
+      return {
+        type: 'textTable',
+        rows: [
+          ['', ''],
+          ['', ''],
+        ],
+        header: true,
+      };
     case 'attachments':
       return { type: 'attachments', items: [{ id: uid(), name: '', url: '' }] };
     case 'section':
@@ -669,6 +681,127 @@ const SectionAttachmentsItemEditor = ({
   </div>
 );
 
+/** Приводит строки таблицы к одинаковому числу столбцов. */
+const normalizeTableRows = (rows: string[][]): string[][] => {
+  const columns = Math.max(1, ...rows.map((row) => row.length));
+  return rows.map((row) =>
+    Array.from({ length: columns }, (_, index) => row[index] ?? ''),
+  );
+};
+
+/** Редактор текстовой таблицы: ячейки, строки и столбцы. */
+const TextTableItemEditor = ({
+  block,
+  index,
+  total,
+  onChange,
+  onDelete,
+  onMoveUp,
+  onMoveDown,
+}: {
+  block: TextTableContent;
+  index: number;
+  total: number;
+  onChange: (block: TextTableContent) => void;
+  onDelete: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+}) => {
+  const rows = normalizeTableRows(block.rows);
+  const columns = rows[0]?.length ?? 1;
+
+  const setRows = (next: string[][]) =>
+    onChange({ ...block, rows: normalizeTableRows(next) });
+
+  const updateCell = (rowIndex: number, columnIndex: number, value: string) =>
+    setRows(
+      rows.map((row, rowIndex_) =>
+        rowIndex_ === rowIndex
+          ? row.map((cell, columnIndex_) =>
+              columnIndex_ === columnIndex ? value : cell,
+            )
+          : row,
+      ),
+    );
+
+  return (
+    <div className="admin-row">
+      <ItemHead
+        label="Текстовая таблица"
+        index={index}
+        total={total}
+        onDelete={onDelete}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+      />
+
+      <label className="admin-check">
+        <input
+          type="checkbox"
+          checked={Boolean(block.header)}
+          onChange={(event) =>
+            onChange({ ...block, header: event.target.checked || undefined })
+          }
+        />
+        Первая строка — заголовок
+      </label>
+
+      <div className="admin-parts">
+        {rows.map((row, rowIndex) => (
+          <div key={rowIndex} className="admin-line admin-line--pair">
+            {row.map((cell, columnIndex) => (
+              <TextInput
+                key={columnIndex}
+                value={cell}
+                onChange={(value) => updateCell(rowIndex, columnIndex, value)}
+                placeholder={
+                  block.header && rowIndex === 0 ? 'Заголовок' : 'Ячейка'
+                }
+              />
+            ))}
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost admin-btn--small"
+              onClick={() => setRows(rows.filter((_, i) => i !== rowIndex))}
+              title="Удалить строку"
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <div className="admin-add__buttons">
+        <button
+          type="button"
+          className="admin-btn admin-btn--small"
+          onClick={() =>
+            setRows([...rows, Array.from({ length: columns }, () => '')])
+          }
+        >
+          + Строка
+        </button>
+        <button
+          type="button"
+          className="admin-btn admin-btn--small"
+          onClick={() => setRows(rows.map((row) => [...row, '']))}
+        >
+          + Столбец
+        </button>
+        {columns > 1 ? (
+          <button
+            type="button"
+            className="admin-btn admin-btn--small"
+            onClick={() => setRows(rows.map((row) => row.slice(0, -1)))}
+          >
+            − Столбец
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
 const SectionNodeEditor = ({
   node,
   depth,
@@ -728,6 +861,21 @@ const SectionNodeEditor = ({
     if (block.type === 'table') {
       return (
         <SectionTableItemEditor
+          key={index}
+          block={block}
+          index={index}
+          total={total}
+          onChange={onChangeItem}
+          onDelete={onDeleteItem}
+          onMoveUp={onMoveUpItem}
+          onMoveDown={onMoveDownItem}
+        />
+      );
+    }
+
+    if (block.type === 'textTable') {
+      return (
+        <TextTableItemEditor
           key={index}
           block={block}
           index={index}

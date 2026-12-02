@@ -424,6 +424,26 @@ a.modal-contact__value:hover {
   color: var(--vkui--color_text_secondary);
 }
 
+/* Таблицы в HTML-блоках (например, вставленные в визуальном редакторе). */
+.modal-html table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.modal-html th,
+.modal-html td {
+  padding: 8px 10px;
+  border: 1px solid var(--vkui--color_separator_primary);
+  text-align: left;
+  vertical-align: top;
+}
+
+.modal-html th {
+  background: var(--vkui--color_background_secondary);
+  font-weight: 700;
+}
+
 @media (max-width: 480px) {
   .modal-html h2 {
     font-size: 20px;
@@ -713,6 +733,26 @@ a.modal-contact__value:hover {
   margin: 0;
   border: 0;
   border-top: 1px solid var(--vkui--color_separator_primary);
+}
+
+/* Текстовая таблица раздела (без картинок). */
+.modal-section__texttable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.modal-section__texttable th,
+.modal-section__texttable td {
+  padding: 8px 10px;
+  border: 1px solid var(--vkui--color_separator_primary);
+  text-align: left;
+  vertical-align: top;
+}
+
+.modal-section__texttable th {
+  background: var(--vkui--color_background_secondary);
+  font-weight: 700;
 }
 
 .modal-section__table {
@@ -1282,6 +1322,26 @@ a.modal-contact__value:hover {
   padding-left: 12px;
   border-left: 3px solid #ccd4e0;
   color: #5b6472;
+}
+
+/* Таблица, вставленная в визуальном редакторе. */
+.admin-rte__area table {
+  width: 100%;
+  margin: 0 0 10px;
+  border-collapse: collapse;
+}
+
+.admin-rte__area th,
+.admin-rte__area td {
+  padding: 6px 8px;
+  border: 1px solid #ccd4e0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-rte__area th {
+  background: #f1f4f8;
+  font-weight: 700;
 }
 
 .admin-rte__area:focus {

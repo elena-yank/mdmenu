@@ -123,6 +123,16 @@ export type SectionContent =
       itemsHtml?: string[];
       style?: BlockStyle;
     }
+  /**
+   * Текстовая таблица без картинок: строки и ячейки с текстом.
+   * Если `header` включён, первая строка выводится как заголовок.
+   */
+  | {
+      type: 'textTable';
+      rows: string[][];
+      header?: boolean;
+      style?: BlockStyle;
+    }
   | {
       type: 'image';
       src: string;

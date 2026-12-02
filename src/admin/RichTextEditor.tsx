@@ -272,6 +272,20 @@ export const RichTextEditor = ({
     rememberSelection();
   };
 
+  /** Вставляет простую текстовую таблицу 2×2 — ячейки можно заполнять сразу. */
+  const insertTable = () => {
+    restoreSelection();
+    const cell = '<td><br></td>';
+    const row = `<tr>${cell}${cell}</tr>`;
+    document.execCommand(
+      'insertHTML',
+      false,
+      `<table><tbody>${row}${row}</tbody></table><p><br></p>`,
+    );
+    emitChange();
+    rememberSelection();
+  };
+
   const insertImage = (src: string) => {
     if (!src) {
       return;
@@ -560,6 +574,7 @@ export const RichTextEditor = ({
           {tool('1. Список', 'Нумерованный список', () =>
             applyList('insertOrderedList'),
           )}
+          {tool('▦ Таблица', 'Вставить текстовую таблицу', insertTable)}
         </div>
 
         <div className="admin-rte__group">

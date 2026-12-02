@@ -220,6 +220,36 @@ const SectionContentView = ({
             </ul>
           );
         }
+        case 'textTable': {
+          const headRow = block.header ? block.rows[0] : undefined;
+          const bodyRows = block.header ? block.rows.slice(1) : block.rows;
+          return (
+            <table
+              key={index}
+              className="modal-section__texttable"
+              style={styleToCss(block.style)}
+            >
+              {headRow ? (
+                <thead>
+                  <tr>
+                    {headRow.map((cell, cellIndex) => (
+                      <th key={cellIndex}>{cell}</th>
+                    ))}
+                  </tr>
+                </thead>
+              ) : null}
+              <tbody>
+                {bodyRows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {row.map((cell, cellIndex) => (
+                      <td key={cellIndex}>{cell}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        }
         case 'table':
           return (
             <div key={index} className="modal-section__table">
