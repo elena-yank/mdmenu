@@ -229,6 +229,14 @@ const readLaunchParamsFromUrl = (): LaunchParams => {
 const QUICK_TIMEOUT_MS = 2000;
 /** Сколько ждём, пока пользователь выберет сообщество в диалоге VK. */
 const DIALOG_TIMEOUT_MS = 25000;
+/**
+ * Сколько ждём ключ сообщества при обновлении виджета.
+ *
+ * `VKWebAppGetCommunityToken` открывает диалог доступа. Если плагин ещё не
+ * добавлен в сообщество, диалог может не появиться вовсе, и без ограничения
+ * кнопка «зависает» на полминуты. Не дождались — сразу переходим к установке.
+ */
+const UPDATE_TOKEN_TIMEOUT_MS = 8000;
 /** Предпросмотр виджета должен открыться почти сразу. */
 const PREVIEW_TIMEOUT_MS = 10000;
 
@@ -261,13 +269,21 @@ const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> =>
     );
   });
 
-const isMethodSupported = async (
-  method: 'VKWebAppAddToCommunity' | 'VKWebAppShowCommunityWidgetPreviewBox',
-): Promise<boolean> => {
+type WidgetBridgeMethod =
+  | 'VKWebAppAddToCommunity'
+  | 'VKWebAppGetCommunityToken'
+  | 'VKWebAppShowCommunityWidgetPreviewBox';
+
+const isMethodSupported = async (method: WidgetBridgeMethod): Promise<boolean> => {
   try {
     return await withTimeout(bridge.supportsAsync(method), QUICK_TIMEOUT_MS);
-  } catch {
-    // Проверка недоступна — пробуем вызвать метод напрямую.
+  } catch (error) {
+    // Проверка не ответила вовсе — метод вызывать не стоит: иначе диалог
+    // не появится, а кнопка будет ждать полный таймаут и выглядеть зависшей.
+    if (isTimeoutError(error)) {
+      return false;
+    }
+    // Сама проверка недоступна (старый bridge) — пробуем вызвать метод напрямую.
     return true;
   }
 };
@@ -765,6 +781,22 @@ export const updateCommunityWidget = async (
     };
   }
 
+  // Без поддержки метода диалог доступа не появится, и ожидание таймаута
+  // выглядело бы как зависшая кнопка. Сразу переходим к установке виджета.
+  if (!(await isMethodSupported('VKWebAppGetCommunityToken'))) {
+    return {
+      ok: false,
+      reason: 'error',
+      message:
+        'Этот клиент VK не поддерживает обновление виджета без экрана установки.',
+    };
+  }
+
+  console.info('[vkBridge] обновление виджета', {
+    appId: launch.appId,
+    groupId: launch.groupId,
+  });
+
   try {
     const tokenData = await withTimeout(
       bridge.send('VKWebAppGetCommunityToken', {
@@ -772,7 +804,7 @@ export const updateCommunityWidget = async (
         group_id: launch.groupId,
         scope: 'app_widget',
       }),
-      DIALOG_TIMEOUT_MS,
+      UPDATE_TOKEN_TIMEOUT_MS,
     );
 
     const accessToken = tokenData.access_token;
@@ -782,29 +814,24 @@ export const updateCommunityWidget = async (
 
     const icons = await ensureWidgetIconIds(accessToken);
 
-    const body = new URLSearchParams({
-      type,
-      code: buildWidgetCode(
-        launch.appId,
-        type,
-        icons.ok ? icons.ids : undefined,
-        launch.groupId,
-      ),
-      access_token: accessToken,
-      v: VK_API_VERSION,
-    });
-
-    const response = await fetch(`${VK_API_URL}/appWidgets.update`, {
-      method: 'POST',
-      body,
-    });
-    const payload = (await response.json()) as {
-      response?: number;
-      error?: { error_msg?: string; error_code?: number };
-    };
-
-    if (payload.error) {
-      const reason = payload.error.error_msg ?? '';
+    // Вызываем метод через VK Bridge: прямой `fetch` к api.vk.com из
+    // мини-приложения блокируется CORS, и обновление всегда падало.
+    try {
+      await callVkApiFromClient<number>(
+        'appWidgets.update',
+        {
+          type,
+          code: buildWidgetCode(
+            launch.appId,
+            type,
+            icons.ok ? icons.ids : undefined,
+            launch.groupId,
+          ),
+        },
+        accessToken,
+      );
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : '';
       return {
         ok: false,
         reason: /access|denied|permission/i.test(reason) ? 'denied' : 'error',
@@ -825,6 +852,7 @@ export const updateCommunityWidget = async (
     };
   } catch (error) {
     if (isTimeoutError(error)) {
+      console.warn('[vkBridge] VKWebAppGetCommunityToken не ответил за отведённое время');
       return {
         ok: false,
         reason: 'error',
@@ -845,8 +873,9 @@ export const updateCommunityWidget = async (
  * Устанавливает виджет сообщества (блок в верхней части страницы сообщества).
  *
  * Шаги по документации VK:
- * 1. `VKWebAppAddToCommunity` — добавить плагин в сообщество (если приложение
- *    запущено не из сообщества и мы не знаем group_id);
+ * 1. `VKWebAppAddToCommunity` — добавить плагин в сообщество. VK требует это
+ *    перед установкой виджета, поэтому шаг выполняется всегда, даже если
+ *    приложение открыто из сообщества и `group_id` уже известен;
  * 2. `VKWebAppShowCommunityWidgetPreviewBox` — показать админу предпросмотр
  *    виджета, из которого он его устанавливает.
  *
@@ -867,37 +896,63 @@ export const installCommunityWidget = async (
 
   let groupId = launch.groupId;
 
-  if (!groupId) {
-    if (!(await isMethodSupported('VKWebAppAddToCommunity'))) {
-      return {
-        ok: false,
-        reason: 'error',
-        message:
-          'Этот клиент VK не поддерживает добавление приложения в сообщество. Попробуйте открыть приложение в другом клиенте ВКонтакте.',
-      };
-    }
+  console.info('[vkBridge] установка виджета', {
+    appId: launch.appId,
+    groupId,
+    role: launch.groupRole,
+  });
 
+  // Шаг 1. Добавляем плагин в сообщество. Раньше вызов пропускался, если
+  // group_id уже был известен (приложение открыто из сообщества), и VK не
+  // показывал диалог выбора — установка виджета не начиналась вовсе.
+  const canAddToCommunity = await isMethodSupported('VKWebAppAddToCommunity');
+  if (canAddToCommunity) {
     try {
-      const data = await withTimeout(bridge.send('VKWebAppAddToCommunity'), DIALOG_TIMEOUT_MS);
-      groupId = toPositiveInt(data.group_id);
+      const data = await withTimeout(
+        bridge.send('VKWebAppAddToCommunity', { hide_success_modal: true }),
+        DIALOG_TIMEOUT_MS,
+      );
+      const addedGroupId = toPositiveInt(data.group_id);
+      if (addedGroupId) {
+        groupId = addedGroupId;
+      }
+      console.info('[vkBridge] VKWebAppAddToCommunity', { groupId });
     } catch (error) {
+      const reason = getErrorReason(error);
+      console.warn('[vkBridge] VKWebAppAddToCommunity', error);
+
       if (isTimeoutError(error)) {
-        console.warn('[vkBridge] VKWebAppAddToCommunity не ответил за отведённое время');
+        // Диалог мог не появиться, если плагин уже добавлен. Если сообщество
+        // известно — продолжаем установку, иначе показываем понятную ошибку.
+        if (!groupId) {
+          return {
+            ok: false,
+            reason: 'error',
+            message:
+              'Окно выбора сообщества не открылось. Проверьте, что приложение добавлено как плагин для сообществ и в его настройках включён «Запуск приложения из сообщества».',
+          };
+        }
+      } else if (/denied|cancel/i.test(reason)) {
+        return {
+          ok: false,
+          reason: 'denied',
+          message: 'Добавление приложения в сообщество отменено.',
+        };
+      } else if (!groupId) {
         return {
           ok: false,
           reason: 'error',
-          message:
-            'Окно выбора сообщества не открылось. Проверьте, что приложение добавлено как плагин для сообществ и в его настройках включён «Запуск приложения из сообщества».',
+          message: reason || 'Не удалось добавить приложение в сообщество.',
         };
       }
-
-      const reason = getErrorReason(error);
-      return {
-        ok: false,
-        reason: /denied/i.test(reason) ? 'denied' : 'error',
-        message: reason || 'Не удалось добавить приложение в сообщество.',
-      };
     }
+  } else if (!groupId) {
+    return {
+      ok: false,
+      reason: 'error',
+      message:
+        'Этот клиент VK не поддерживает добавление приложения в сообщество. Попробуйте открыть приложение в другом клиенте ВКонтакте.',
+    };
   }
 
   if (!groupId) {
@@ -917,7 +972,10 @@ export const installCommunityWidget = async (
   // предпросмотра загружаем их в коллекцию сообщества ключом сообщества.
   let iconIds: Record<string, string> | undefined;
   let iconWarning: string | undefined;
-  if (!hasAllWidgetIcons()) {
+  if (
+    !hasAllWidgetIcons() &&
+    (await isMethodSupported('VKWebAppGetCommunityToken'))
+  ) {
     try {
       const tokenData = await withTimeout(
         bridge.send('VKWebAppGetCommunityToken', {
@@ -925,7 +983,7 @@ export const installCommunityWidget = async (
           group_id: groupId,
           scope: 'app_widget',
         }),
-        DIALOG_TIMEOUT_MS,
+        UPDATE_TOKEN_TIMEOUT_MS,
       );
       if (tokenData.access_token) {
         const icons = await ensureWidgetIconIds(tokenData.access_token);

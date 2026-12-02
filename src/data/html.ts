@@ -430,6 +430,18 @@ const sectionCellToHtml = (image: SectionImage): string => {
   return imageToHtml(image.src, image.alt, image.caption, image.href);
 };
 
+/** Строки таблицы раздела: картинки в ряд и текст под ними. */
+const sectionRowsToHtml = (rows: SectionRow[]): string =>
+  rows
+    .map((row) => {
+      const cells = `${sectionCellToHtml(row.left)}${row.right ? sectionCellToHtml(row.right) : ''}`;
+      const rowText =
+        row.textHtml ?? (row.text ? multilineToHtml(row.text) : '');
+      const text = rowText ? `<p>${rowText}</p>` : '';
+      return `<div>${cells}${text}</div>`;
+    })
+    .join('');
+
 /** Уровень заголовка внутри раздела: только 2, 3 или 4. */
 const headingLevel = (level?: number): 2 | 3 | 4 =>
   level === 3 ? 3 : level === 4 ? 4 : 2;
@@ -466,38 +478,35 @@ const sectionContentToHtml = (block: SectionContent): string => {
       }
       return block.ordered ? `<ol>${items}</ol>` : `<ul>${items}</ul>`;
     }
+    case 'table':
+      return sectionRowsToHtml(block.rows);
+    case 'attachments':
+      return attachmentsToHtml(block.items);
+    case 'section':
+      return sectionToHtml(block.section);
     default:
       return '';
   }
 };
 
 const sectionToHtml = (node: SectionNode): string => {
+  const summary = node.titleHtml ?? escapeHtml(node.title);
+  // Новый формат: всё содержимое уже лежит в едином списке `content`,
+  // включая таблицы, файлы и вложенные подразделы.
+  if (node.content && node.content.length > 0) {
+    const content = node.content.map(sectionContentToHtml).join('');
+    return `<details><summary>${summary}</summary><div>${content}</div></details>`;
+  }
+  // Старый формат с отдельными массивами — только для совместимости.
   const images = (node.images ?? [])
     .map((image) => sectionCellToHtml(image))
     .join('');
-  const rows = (node.rows ?? [])
-    .map((row) => {
-      const cells = `${sectionCellToHtml(row.left)}${row.right ? sectionCellToHtml(row.right) : ''}`;
-      const rowText =
-        row.textHtml ?? (row.text ? multilineToHtml(row.text) : '');
-      const text = rowText ? `<p>${rowText}</p>` : '';
-      return `<div>${cells}${text}</div>`;
-    })
-    .join('');
+  const rows = sectionRowsToHtml(node.rows ?? []);
   const children = (node.children ?? []).map(sectionToHtml).join('');
   const nodeTextContent =
     node.textHtml ?? (node.text ? multilineToHtml(node.text) : '');
-  // Если содержимое раздела сохранено по порядку (текст и списки),
-  // используем его: так обычный список остаётся списком, а текст
-  // до и после него не меняется местами.
-  const content =
-    node.content && node.content.length > 0
-      ? node.content.map(sectionContentToHtml).join('')
-      : nodeTextContent
-        ? `<p>${nodeTextContent}</p>`
-        : '';
+  const content = nodeTextContent ? `<p>${nodeTextContent}</p>` : '';
   const files = node.attachments ? attachmentsToHtml(node.attachments) : '';
-  const summary = node.titleHtml ?? escapeHtml(node.title);
   return `<details><summary>${summary}</summary><div>${content}${images}${rows}${children}${files}</div></details>`;
 };
 
@@ -806,7 +815,7 @@ const parseSection = (details: Element): SectionNode => {
     if (looksLikeAttachments(list)) {
       const items = parseAttachments(list);
       if (items.length > 0) {
-        node.attachments = [...(node.attachments ?? []), ...items];
+        content.push({ type: 'attachments', items });
       }
       return;
     }
@@ -838,7 +847,7 @@ const parseSection = (details: Element): SectionNode => {
     const child = childNode as Element;
     const tag = child.tagName.toLowerCase();
     if (tag === 'details') {
-      (node.children ??= []).push(parseSection(child));
+      content.push({ type: 'section', section: parseSection(child) });
       continue;
     }
     if (tag === 'ul' || tag === 'ol') {
@@ -855,7 +864,7 @@ const parseSection = (details: Element): SectionNode => {
     if (tag === 'figure') {
       const image = parseSectionImage(child);
       if (image) {
-        (node.images ??= []).push(image);
+        content.push({ type: 'image', ...image });
       }
       continue;
     }
@@ -884,7 +893,7 @@ const parseSection = (details: Element): SectionNode => {
     );
     if (nestedSections.length > 0 && figures.length === 0 && !hasLists) {
       for (const entry of nestedSections) {
-        (node.children ??= []).push(parseSection(entry));
+        content.push({ type: 'section', section: parseSection(entry) });
       }
       continue;
     }
@@ -915,11 +924,13 @@ const parseSection = (details: Element): SectionNode => {
         if (textElement && hasInlineMarkup(textElement)) {
           row.textHtml = textElement.innerHTML;
         }
-        (node.rows ??= []).push(row);
+        content.push({ type: 'table', rows: [row] });
       }
       // Дополнительные картинки, абзацы и списки внутри того же блока
       // сохраняем, чтобы содержимое после списка не пропадало.
-      images.slice(2).forEach((image) => (node.images ??= []).push(image));
+      images.slice(2).forEach((image) =>
+        content.push({ type: 'image', ...image }),
+      );
       for (const entryNode of Array.from(child.childNodes)) {
         if (entryNode.nodeType === 3) {
           const text = (entryNode.textContent ?? '').trim();
@@ -944,7 +955,7 @@ const parseSection = (details: Element): SectionNode => {
         } else if (entryTag === 'ul' || entryTag === 'ol') {
           addListOrFiles(entry);
         } else if (entryTag === 'details') {
-          (node.children ??= []).push(parseSection(entry));
+          content.push({ type: 'section', section: parseSection(entry) });
         } else if (!addElementContent(entry)) {
           const entryText = nodeText(entry).trim();
           if (entryText) {
@@ -970,7 +981,7 @@ const parseSection = (details: Element): SectionNode => {
       const entry = entryNode as Element;
       const entryTag = entry.tagName.toLowerCase();
       if (entryTag === 'details') {
-        (node.children ??= []).push(parseSection(entry));
+        content.push({ type: 'section', section: parseSection(entry) });
       } else if (entryTag === 'ul' || entryTag === 'ol') {
         addListOrFiles(entry);
       } else if (entryTag === 'p') {

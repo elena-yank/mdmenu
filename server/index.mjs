@@ -52,12 +52,6 @@ const BASE_PATH = (process.env.BASE_PATH ?? '/schoolmenu').replace(/\/+$/, '');
 const STATIC_DIR = resolve(process.env.STATIC_DIR || join(ROOT, 'dist'));
 const DATA_DIR = resolve(process.env.DATA_DIR || join(ROOT, 'data'));
 const DATA_FILE = join(DATA_DIR, 'content.json');
-/**
- * Токен для чтения статистики сообщества (получен в админке через
- * VKWebAppGetAuthToken). Лежит отдельно от content.json и никогда не
- * отдаётся публичным API — иначе токен утёк бы всем клиентам.
- */
-const RATING_TOKEN_FILE = join(DATA_DIR, 'rating-token.json');
 /** id сообщества для рейтинга, сохранённый из админки. */
 const RATING_CONFIG_FILE = join(DATA_DIR, 'rating-config.json');
 const BACKUP_DIR = join(DATA_DIR, 'backups');
@@ -74,7 +68,7 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 // админка больше не просит токен. Переменная окружения VK_RATING_TOKEN
 // при необходимости перекрывает встроенный ключ.
 const DEFAULT_RATING_TOKEN =
-  'c973eab5c973eab5c973eab5efca3647bdcc973c973eab5a38b5aa5f707e5f6d3394aa2';
+  'b44f0885b44f0885b44f0885cbb7094ed5bb44fb44f0885df40feb18bb6269ea8483e72';
 const VK_RATING_TOKEN = process.env.VK_RATING_TOKEN || DEFAULT_RATING_TOKEN;
 /** id сообщества без минуса: `123456` (можно передать `-123456` или `club123456`). */
 const VK_RATING_GROUP_ID =
@@ -960,45 +954,16 @@ const getRatingPeriodRange = (period, custom) => {
 /**
  * Токен для чтения статистики.
  *
- * Приоритет: токен, сохранённый из админки (файл в томе данных), затем
- * переменная окружения VK_RATING_TOKEN. Файл важнее: администратор может
- * заменить неудачный ключ из окружения, не перезапуская контейнер.
+ * Ключ задаётся встроенным значением или переменной окружения
+ * VK_RATING_TOKEN. Файл из старых версий админки больше не используется:
+ * сохранять токен через интерфейс нельзя, поэтому ключ всегда берётся
+ * из кода или окружения.
  */
-let ratingTokenValue = '';
-/** Откуда взят токен: 'file' (из админки) или 'env' (переменная окружения). */
-let ratingTokenSource = null;
-let ratingTokenLoaded = false;
+let ratingTokenValue = VK_RATING_TOKEN || '';
+/** Откуда взят токен: 'env' (код или переменная окружения). */
+let ratingTokenSource = VK_RATING_TOKEN ? 'env' : null;
 
-const ensureRatingToken = async () => {
-  if (ratingTokenLoaded) {
-    return ratingTokenValue;
-  }
-  ratingTokenLoaded = true;
-
-  try {
-    const raw = await readFile(RATING_TOKEN_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.token === 'string' && parsed.token) {
-      ratingTokenValue = parsed.token;
-      ratingTokenSource = 'file';
-      return ratingTokenValue;
-    }
-  } catch (error) {
-    if (error?.code !== 'ENOENT') {
-      console.warn(
-        '[server] не удалось прочитать токен рейтинга:',
-        error.message,
-      );
-    }
-  }
-
-  if (VK_RATING_TOKEN) {
-    ratingTokenValue = VK_RATING_TOKEN;
-    ratingTokenSource = 'env';
-  }
-
-  return ratingTokenValue;
-};
+const ensureRatingToken = async () => ratingTokenValue;
 
 /** id сообщества: сначала сохранённый из админки, затем VK_RATING_GROUP_ID. */
 let ratingGroupIdValue = 0;
@@ -1049,36 +1014,6 @@ const saveRatingGroupId = async (groupId) => {
   ratingGroupIdValue = groupId;
   ratingGroupIdSource = 'file';
   ratingGroupIdLoaded = true;
-};
-
-/** Сохраняет токен из админки отдельным файлом (не попадает в API). */
-const saveRatingToken = async (token) => {
-  await mkdir(DATA_DIR, { recursive: true });
-  const tmpFile = `${RATING_TOKEN_FILE}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(
-    tmpFile,
-    JSON.stringify({ token, updatedAt: new Date().toISOString() }, null, 2),
-    { encoding: 'utf8', mode: 0o600 },
-  );
-  await rename(tmpFile, RATING_TOKEN_FILE);
-  ratingTokenValue = token;
-  ratingTokenSource = 'file';
-  ratingTokenLoaded = true;
-};
-
-/** Удаляет токен из админки; если задан env-токен, возвращается к нему. */
-const clearRatingToken = async () => {
-  try {
-    await unlink(RATING_TOKEN_FILE);
-  } catch (error) {
-    if (error?.code !== 'ENOENT') {
-      throw error;
-    }
-  }
-  ratingTokenValue = VK_RATING_TOKEN || '';
-  ratingTokenSource = VK_RATING_TOKEN ? 'env' : null;
-  ratingTokenLoaded = true;
-  return ratingTokenValue;
 };
 
 /** Ключ сообщества: VK разрешает ~20 запросов/с, держим небольшой зазор. */
@@ -1913,115 +1848,6 @@ const handleRatingSnapshotApi = async (req, res) => {
   }
 };
 
-/** API токена для чтения статистики: доступен только администратору. */
-const handleRatingTokenApi = async (req, res) => {
-  if (!verifyPassword(getAuthPassword(req))) {
-    sendJson(res, 401, { error: 'Неверный пароль администратора.' });
-    return;
-  }
-
-  if (req.method === 'GET' || req.method === 'HEAD') {
-    const token = await ensureRatingToken();
-    sendJson(res, 200, {
-      configured: Boolean(token),
-      source: ratingTokenSource,
-    });
-    return;
-  }
-
-  if (req.method === 'PUT') {
-    let parsed;
-    try {
-      const raw = await readRequestBody(req, MAX_BODY_BYTES);
-      parsed = raw ? JSON.parse(raw) : {};
-    } catch (error) {
-      if (error?.code === 'TOO_LARGE') {
-        sendJson(res, 413, { error: 'Слишком большой запрос.' });
-        return;
-      }
-      sendJson(res, 400, { error: 'Тело запроса — не JSON.' });
-      return;
-    }
-
-    const token =
-      parsed && typeof parsed.token === 'string' ? parsed.token.trim() : '';
-    if (!token || token.length < 20) {
-      sendJson(res, 400, { error: 'Токен пустой или слишком короткий.' });
-      return;
-    }
-
-    // Вместе с токеном можно сразу сохранить id сообщества (при получении
-    // доступа через ВК он известен из параметров запуска).
-    const groupId = normalizeGroupId(parsed?.groupId);
-
-    // Проверяем токен ДО сохранения. Ключ сообщества VK не пускает к стене
-    // (ошибка 27), и лучше сказать об этом сразу, чем после «Обновить виджет».
-    const checkGroupId = groupId || (await ensureRatingGroupId());
-    if (checkGroupId) {
-      try {
-        await callVkWithToken(token, 'wall.get', {
-          owner_id: -checkGroupId,
-          count: 1,
-          filter: 'all',
-        });
-      } catch (error) {
-        // 27 — ключ сообщества, 5 — токен недействителен, 15 — нет доступа
-        // к стене. Это окончательные причины, сохранение не поможет.
-        if (error?.code === 27 || error?.code === 5 || error?.code === 15) {
-          const tokenKind =
-            error.code === 27
-              ? 'community'
-              : error.code === 5
-                ? 'invalid'
-                : 'no-access';
-          const reason = String(error.message ?? '').replace(/[.\s]+$/, '');
-          sendJson(res, 400, {
-            error: `Токен не подходит для чтения стены: ${reason}.` +
-              vkAccessHint(error),
-            tokenKind,
-          });
-          return;
-        }
-        // Сетевые сбои, лимиты и прочие ошибки не мешают сохранить токен:
-        // настоящую проверку администратор увидит в «Проверить доступ».
-      }
-    }
-
-    try {
-      await saveRatingToken(token);
-      if (groupId) {
-        await saveRatingGroupId(groupId);
-      }
-      sendJson(res, 200, {
-        configured: true,
-        source: 'file',
-        groupId: groupId || null,
-      });
-    } catch (error) {
-      console.error('[server] не удалось сохранить токен рейтинга:', error);
-      sendJson(res, 500, { error: 'Не удалось сохранить токен на сервере.' });
-    }
-    return;
-  }
-
-  if (req.method === 'DELETE') {
-    try {
-      const token = await clearRatingToken();
-      sendJson(res, 200, {
-        configured: Boolean(token),
-        source: ratingTokenSource,
-      });
-    } catch (error) {
-      console.error('[server] не удалось удалить токен рейтинга:', error);
-      sendJson(res, 500, { error: 'Не удалось удалить токен на сервере.' });
-    }
-    return;
-  }
-
-  res.setHeader('Allow', 'GET, HEAD, PUT, DELETE, OPTIONS');
-  sendJson(res, 405, { error: 'Метод не поддерживается.' });
-};
-
 /** API id сообщества для рейтинга (только для администратора). */
 const handleRatingConfigApi = async (req, res) => {
   if (!verifyPassword(getAuthPassword(req))) {
@@ -2336,11 +2162,6 @@ const server = createServer(async (req, res) => {
 
     if (pathname === `${BASE_PATH}/api/content`) {
       await handleApi(req, res);
-      return;
-    }
-
-    if (pathname === `${BASE_PATH}/api/rating/token`) {
-      await handleRatingTokenApi(req, res);
       return;
     }
 

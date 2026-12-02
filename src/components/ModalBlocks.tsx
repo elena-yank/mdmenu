@@ -121,9 +121,16 @@ const SectionListItem = ({
 
 /**
  * Элементы раздела в том порядке, в котором их набрали или добавили
- * в редакторе: абзацы, заголовки, списки, картинки, цитаты, разделители.
+ * в редакторе: абзацы, заголовки, списки, картинки, цитаты, разделители,
+ * таблицы, файлы и вложенные подразделы.
  */
-const SectionContentView = ({ content }: { content: SectionContent[] }) => (
+const SectionContentView = ({
+  content,
+  depth,
+}: {
+  content: SectionContent[];
+  depth: number;
+}) => (
   <div className="modal-section__content">
     {content.map((block, index) => {
       switch (block.type) {
@@ -194,6 +201,41 @@ const SectionContentView = ({ content }: { content: SectionContent[] }) => (
             <ul key={index}>{items}</ul>
           );
         }
+        case 'table':
+          return (
+            <div key={index} className="modal-section__table">
+              {block.rows.map((row) => (
+                <div key={row.id} className="modal-section__row">
+                  <SectionImageView image={row.left} />
+                  {row.right ? (
+                    <SectionImageView image={row.right} />
+                  ) : (
+                    <div className="modal-section__cell modal-section__cell--empty" />
+                  )}
+                  {row.textHtml ? (
+                    <div
+                      className="modal-section__rowtext"
+                      dangerouslySetInnerHTML={{
+                        __html: sanitizeHtml(row.textHtml),
+                      }}
+                    />
+                  ) : row.text ? (
+                    <div className="modal-section__rowtext">{row.text}</div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          );
+        case 'attachments':
+          return <AttachmentsView key={index} items={block.items} />;
+        case 'section':
+          return (
+            <SectionView
+              key={block.section.id}
+              node={block.section}
+              depth={depth + 1}
+            />
+          );
         default:
           return null;
       }
@@ -206,10 +248,11 @@ const SectionContentView = ({ content }: { content: SectionContent[] }) => (
  * подразделы, таблицу «два изображения в ряд + текст под ними» и файлы.
  */
 const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
+  const hasOrdered = Boolean(node.content?.length);
   const hasContent =
     Boolean(node.text) ||
     Boolean(node.textHtml) ||
-    Boolean(node.content?.length) ||
+    hasOrdered ||
     Boolean(node.images?.length) ||
     Boolean(node.children?.length) ||
     Boolean(node.rows?.length) ||
@@ -232,59 +275,65 @@ const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
       </summary>
       {hasContent ? (
         <div className="modal-section__body">
-          {node.content && node.content.length > 0 ? (
-            <SectionContentView content={node.content} />
-          ) : node.textHtml ? (
-            <p
-              className="modal-section__text"
-              dangerouslySetInnerHTML={{
-                __html: sanitizeHtml(node.textHtml),
-              }}
-            />
-          ) : node.text ? (
-            <p className="modal-section__text">{node.text}</p>
-          ) : null}
+          {hasOrdered && node.content ? (
+            <SectionContentView content={node.content} depth={depth} />
+          ) : (
+            <>
+              {node.textHtml ? (
+                <p
+                  className="modal-section__text"
+                  dangerouslySetInnerHTML={{
+                    __html: sanitizeHtml(node.textHtml),
+                  }}
+                />
+              ) : node.text ? (
+                <p className="modal-section__text">{node.text}</p>
+              ) : null}
 
-          {node.images && node.images.length > 0 ? (
-            <div className="modal-section__images">
-              {node.images.map((image, index) => (
-                <SectionImageView key={index} image={image} />
-              ))}
-            </div>
-          ) : null}
-
-          {node.rows && node.rows.length > 0 ? (
-            <div className="modal-section__table">
-              {node.rows.map((row) => (
-                <div key={row.id} className="modal-section__row">
-                  <SectionImageView image={row.left} />
-                  {row.right ? (
-                    <SectionImageView image={row.right} />
-                  ) : (
-                    <div className="modal-section__cell modal-section__cell--empty" />
-                  )}
-                  {row.textHtml ? (
-                    <div
-                      className="modal-section__rowtext"
-                      dangerouslySetInnerHTML={{
-                        __html: sanitizeHtml(row.textHtml),
-                      }}
-                    />
-                  ) : row.text ? (
-                    <div className="modal-section__rowtext">{row.text}</div>
-                  ) : null}
+              {node.images && node.images.length > 0 ? (
+                <div className="modal-section__images">
+                  {node.images.map((image, index) => (
+                    <SectionImageView key={index} image={image} />
+                  ))}
                 </div>
+              ) : null}
+
+              {node.rows && node.rows.length > 0 ? (
+                <div className="modal-section__table">
+                  {node.rows.map((row) => (
+                    <div key={row.id} className="modal-section__row">
+                      <SectionImageView image={row.left} />
+                      {row.right ? (
+                        <SectionImageView image={row.right} />
+                      ) : (
+                        <div className="modal-section__cell modal-section__cell--empty" />
+                      )}
+                      {row.textHtml ? (
+                        <div
+                          className="modal-section__rowtext"
+                          dangerouslySetInnerHTML={{
+                            __html: sanitizeHtml(row.textHtml),
+                          }}
+                        />
+                      ) : row.text ? (
+                        <div className="modal-section__rowtext">
+                          {row.text}
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {node.children?.map((child) => (
+                <SectionView key={child.id} node={child} depth={depth + 1} />
               ))}
-            </div>
-          ) : null}
 
-          {node.children?.map((child) => (
-            <SectionView key={child.id} node={child} depth={depth + 1} />
-          ))}
-
-          {node.attachments && node.attachments.length > 0 ? (
-            <AttachmentsView items={node.attachments} />
-          ) : null}
+              {node.attachments && node.attachments.length > 0 ? (
+                <AttachmentsView items={node.attachments} />
+              ) : null}
+            </>
+          )}
         </div>
       ) : null}
     </details>

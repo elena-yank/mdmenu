@@ -4,6 +4,7 @@ import type {
   Attachment,
   ModalBlock,
   ModalMenuItem,
+  SectionContent,
   SectionNode,
 } from './menu';
 
@@ -81,38 +82,73 @@ const splitAttachments = (
   return { keep, names };
 };
 
-/** Чинит старые сохранённые данные внутри раздела. */
+/**
+ * Чинит старые сохранённые данные внутри раздела и приводит их к единому
+ * упорядоченному списку `content`. Раньше текст, картинки, таблицы,
+ * подразделы и файлы лежали в отдельных массивах и выводились в жёстком
+ * порядке — после подраздела нельзя было ничего добавить. Теперь всё это
+ * элементы одного списка, поэтому порядок полностью свободный.
+ */
 const migrateSection = (node: SectionNode): SectionNode => {
   const next: SectionNode = { ...node };
+
+  const content: SectionContent[] = [];
+  if (node.content) {
+    for (const item of node.content) {
+      if (item.type === 'section') {
+        content.push({
+          type: 'section',
+          section: migrateSection(item.section),
+        });
+      } else {
+        content.push(item);
+      }
+    }
+  }
+
+  // Старый текст — только если в `content` ничего не было.
+  if (content.length === 0 && node.text) {
+    content.push({
+      type: 'text',
+      text: node.text,
+      ...(node.textHtml ? { html: node.textHtml } : {}),
+    });
+  }
+
+  if (node.images) {
+    for (const image of node.images) {
+      content.push({ type: 'image', ...image });
+    }
+  }
+
+  if (node.rows && node.rows.length > 0) {
+    content.push({ type: 'table', rows: node.rows });
+  }
+
   if (node.children) {
-    next.children = node.children.map(migrateSection);
+    for (const child of node.children) {
+      content.push({ type: 'section', section: migrateSection(child) });
+    }
   }
 
-  const attachments = node.attachments;
-  if (!attachments || attachments.length === 0) {
-    return next;
+  if (node.attachments && node.attachments.length > 0) {
+    const { keep, names } = splitAttachments(node.attachments);
+    if (keep.length > 0) {
+      content.push({ type: 'attachments', items: keep });
+    }
+    if (names.length > 0) {
+      // Пункты без ссылки не выбрасываем: показываем их обычным списком.
+      content.push({ type: 'list', items: names });
+    }
   }
 
-  const { keep, names } = splitAttachments(attachments);
-  next.attachments = keep.length > 0 ? keep : undefined;
-  if (names.length > 0) {
-    // Пункты без ссылки не выбрасываем: показываем их списком после текста,
-    // который уже был в разделе (старые данные хранили только `text`).
-    const existing =
-      node.content ??
-      (node.text
-        ? [
-            {
-              type: 'text' as const,
-              text: node.text,
-              ...(node.textHtml ? { html: node.textHtml } : {}),
-            },
-          ]
-        : []);
-    next.content = [...existing, { type: 'list', items: names }];
-    next.text = undefined;
-    next.textHtml = undefined;
-  }
+  next.content = content.length > 0 ? content : undefined;
+  next.text = undefined;
+  next.textHtml = undefined;
+  next.images = undefined;
+  next.rows = undefined;
+  next.children = undefined;
+  next.attachments = undefined;
   return next;
 };
 

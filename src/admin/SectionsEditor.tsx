@@ -1,6 +1,5 @@
 import type {
   SectionContent,
-  SectionImage,
   SectionNode,
   SectionRow,
 } from '../data/menu';
@@ -31,6 +30,9 @@ const cloneSectionRow = (row: SectionRow): SectionRow => ({
   right: row.right ? { ...row.right } : undefined,
 });
 
+type TableContent = Extract<SectionContent, { type: 'table' }>;
+type AttachmentsContent = Extract<SectionContent, { type: 'attachments' }>;
+
 /** Названия элементов, которые можно добавить внутрь раздела. */
 const CONTENT_LABELS: Record<SectionContent['type'], string> = {
   text: 'Абзац текста',
@@ -39,6 +41,9 @@ const CONTENT_LABELS: Record<SectionContent['type'], string> = {
   image: 'Изображение',
   quote: 'Цитата',
   divider: 'Разделитель',
+  table: 'Таблица',
+  attachments: 'Прикреплённые файлы',
+  section: 'Подраздел',
 };
 
 const CONTENT_TYPES: SectionContent['type'][] = [
@@ -48,6 +53,9 @@ const CONTENT_TYPES: SectionContent['type'][] = [
   'image',
   'quote',
   'divider',
+  'table',
+  'attachments',
+  'section',
 ];
 
 /** Создаёт пустой элемент содержимого раздела. */
@@ -65,7 +73,45 @@ const createContentBlock = (type: SectionContent['type']): SectionContent => {
       return { type: 'quote', text: '' };
     case 'divider':
       return { type: 'divider' };
+    case 'table':
+      return { type: 'table', rows: [createSectionRow()] };
+    case 'attachments':
+      return { type: 'attachments', items: [{ id: uid(), name: '', url: '' }] };
+    case 'section':
+      return { type: 'section', section: createSectionNode() };
   }
+};
+
+/**
+ * Приводит раздел к единому упорядоченному списку элементов. Новые данные
+ * уже лежат в `content`; старые раскладываем по местам, сохраняя прежний
+ * порядок вывода (текст, картинки, таблица, подразделы, файлы).
+ */
+const sectionContentItems = (node: SectionNode): SectionContent[] => {
+  if (node.content && node.content.length > 0) {
+    return node.content;
+  }
+  const items: SectionContent[] = [];
+  if (node.text) {
+    items.push({
+      type: 'text',
+      text: node.text,
+      ...(node.textHtml ? { html: node.textHtml } : {}),
+    });
+  }
+  for (const image of node.images ?? []) {
+    items.push({ type: 'image', ...image });
+  }
+  if (node.rows && node.rows.length > 0) {
+    items.push({ type: 'table', rows: node.rows });
+  }
+  for (const child of node.children ?? []) {
+    items.push({ type: 'section', section: child });
+  }
+  if (node.attachments && node.attachments.length > 0) {
+    items.push({ type: 'attachments', items: node.attachments });
+  }
+  return items;
 };
 
 interface SectionNodeEditorProps {
@@ -76,6 +122,60 @@ interface SectionNodeEditorProps {
   onMoveUp?: () => void;
   onMoveDown?: () => void;
 }
+
+interface ItemToolsProps {
+  label: string;
+  index: number;
+  total: number;
+  onDelete: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+}
+
+/** Общая шапка элемента раздела: подпись и кнопки перемещения/удаления. */
+const ItemHead = ({
+  label,
+  index,
+  total,
+  onDelete,
+  onMoveUp,
+  onMoveDown,
+}: ItemToolsProps) => (
+  <div className="admin-row__head">
+    <span className="admin-row__badge">
+      {label} {index + 1} из {total}
+    </span>
+    <div className="admin-row__tools">
+      {onMoveUp ? (
+        <button
+          type="button"
+          className="admin-btn admin-btn--ghost admin-btn--small"
+          onClick={onMoveUp}
+          title="Переместить выше"
+        >
+          ↑
+        </button>
+      ) : null}
+      {onMoveDown ? (
+        <button
+          type="button"
+          className="admin-btn admin-btn--ghost admin-btn--small"
+          onClick={onMoveDown}
+          title="Переместить ниже"
+        >
+          ↓
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="admin-btn admin-btn--ghost admin-btn--small"
+        onClick={onDelete}
+      >
+        Удалить
+      </button>
+    </div>
+  </div>
+);
 
 const SectionRowEditor = ({
   row,
@@ -234,86 +334,9 @@ const SectionRowEditor = ({
   );
 };
 
-const SectionImageEditor = ({
-  image,
-  index,
-  total,
-  onChange,
-  onDelete,
-  onMoveUp,
-  onMoveDown,
-}: {
-  image: SectionImage;
-  index: number;
-  total: number;
-  onChange: (image: SectionImage) => void;
-  onDelete: () => void;
-  onMoveUp?: () => void;
-  onMoveDown?: () => void;
-}) => (
-  <div className="admin-row">
-    <div className="admin-row__head">
-      <span className="admin-row__badge">
-        Изображение {index + 1} из {total}
-      </span>
-      <div className="admin-row__tools">
-        {onMoveUp ? (
-          <button
-            type="button"
-            className="admin-btn admin-btn--ghost admin-btn--small"
-            onClick={onMoveUp}
-            title="Переместить выше"
-          >
-            ↑
-          </button>
-        ) : null}
-        {onMoveDown ? (
-          <button
-            type="button"
-            className="admin-btn admin-btn--ghost admin-btn--small"
-            onClick={onMoveDown}
-            title="Переместить ниже"
-          >
-            ↓
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="admin-btn admin-btn--ghost admin-btn--small"
-          onClick={onDelete}
-        >
-          Удалить
-        </button>
-      </div>
-    </div>
-
-    <ImageField
-      value={image.src}
-      onChange={(src) => onChange({ ...image, src })}
-      label="Картинка"
-    />
-    <TextInput
-      value={image.alt ?? ''}
-      onChange={(alt) => onChange({ ...image, alt })}
-      placeholder="Alt-текст"
-    />
-    <TextInput
-      value={image.caption ?? ''}
-      onChange={(caption) => onChange({ ...image, caption })}
-      placeholder="Подпись под картинкой"
-    />
-    <TextInput
-      type="url"
-      value={image.href ?? ''}
-      onChange={(href) => onChange({ ...image, href })}
-      placeholder="Ссылка при клике (необязательно)"
-    />
-  </div>
-);
-
 /**
- * Редактор одного элемента содержимого раздела: абзаца, заголовка, списка,
- * картинки, цитаты или разделителя. Элементы можно двигать и удалять.
+ * Редактор простого элемента содержимого раздела: абзаца, заголовка,
+ * списка, картинки, цитаты или разделителя.
  */
 const SectionContentItemEditor = ({
   block,
@@ -333,40 +356,14 @@ const SectionContentItemEditor = ({
   onMoveDown?: () => void;
 }) => (
   <div className="admin-row">
-    <div className="admin-row__head">
-      <span className="admin-row__badge">
-        {CONTENT_LABELS[block.type]} {index + 1} из {total}
-      </span>
-      <div className="admin-row__tools">
-        {onMoveUp ? (
-          <button
-            type="button"
-            className="admin-btn admin-btn--ghost admin-btn--small"
-            onClick={onMoveUp}
-            title="Переместить выше"
-          >
-            ↑
-          </button>
-        ) : null}
-        {onMoveDown ? (
-          <button
-            type="button"
-            className="admin-btn admin-btn--ghost admin-btn--small"
-            onClick={onMoveDown}
-            title="Переместить ниже"
-          >
-            ↓
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="admin-btn admin-btn--ghost admin-btn--small"
-          onClick={onDelete}
-        >
-          Удалить
-        </button>
-      </div>
-    </div>
+    <ItemHead
+      label={CONTENT_LABELS[block.type]}
+      index={index}
+      total={total}
+      onDelete={onDelete}
+      onMoveUp={onMoveUp}
+      onMoveDown={onMoveDown}
+    />
 
     {block.type === 'text' ? (
       <TextArea
@@ -490,6 +487,115 @@ const SectionContentItemEditor = ({
   </div>
 );
 
+/** Редактор таблицы как отдельного элемента в общем потоке раздела. */
+const SectionTableItemEditor = ({
+  block,
+  index,
+  total,
+  onChange,
+  onDelete,
+  onMoveUp,
+  onMoveDown,
+}: {
+  block: TableContent;
+  index: number;
+  total: number;
+  onChange: (block: TableContent) => void;
+  onDelete: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+}) => {
+  const rows = block.rows;
+  const setRows = (next: SectionRow[]) => onChange({ type: 'table', rows: next });
+
+  return (
+    <div className="admin-row">
+      <ItemHead
+        label="Таблица"
+        index={index}
+        total={total}
+        onDelete={onDelete}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+      />
+      <div className="admin-rows">
+        {rows.map((row, rowIndex) => (
+          <SectionRowEditor
+            key={row.id}
+            row={row}
+            index={rowIndex}
+            total={rows.length}
+            onChange={(next) =>
+              setRows(rows.map((item, i) => (i === rowIndex ? next : item)))
+            }
+            onDuplicate={() =>
+              setRows([
+                ...rows.slice(0, rowIndex + 1),
+                cloneSectionRow(row),
+                ...rows.slice(rowIndex + 1),
+              ])
+            }
+            onMoveUp={
+              rowIndex > 0
+                ? () => setRows(swap(rows, rowIndex, rowIndex - 1))
+                : undefined
+            }
+            onMoveDown={
+              rowIndex < rows.length - 1
+                ? () => setRows(swap(rows, rowIndex, rowIndex + 1))
+                : undefined
+            }
+            onDelete={() =>
+              setRows(rows.filter((_, i) => i !== rowIndex))
+            }
+          />
+        ))}
+        <button
+          type="button"
+          className="admin-btn admin-btn--small admin-rows__add"
+          onClick={() => setRows([...rows, createSectionRow()])}
+        >
+          + Добавить строку
+        </button>
+      </div>
+    </div>
+  );
+};
+
+/** Редактор прикреплённых файлов как элемента общего потока. */
+const SectionAttachmentsItemEditor = ({
+  block,
+  index,
+  total,
+  onChange,
+  onDelete,
+  onMoveUp,
+  onMoveDown,
+}: {
+  block: AttachmentsContent;
+  index: number;
+  total: number;
+  onChange: (block: AttachmentsContent) => void;
+  onDelete: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+}) => (
+  <div className="admin-row">
+    <ItemHead
+      label="Прикреплённые файлы"
+      index={index}
+      total={total}
+      onDelete={onDelete}
+      onMoveUp={onMoveUp}
+      onMoveDown={onMoveDown}
+    />
+    <AttachmentsEditor
+      items={block.items}
+      onChange={(items) => onChange({ type: 'attachments', items })}
+    />
+  </div>
+);
+
 const SectionNodeEditor = ({
   node,
   depth,
@@ -498,36 +604,97 @@ const SectionNodeEditor = ({
   onMoveUp,
   onMoveDown,
 }: SectionNodeEditorProps) => {
-  const children = node.children ?? [];
-  const rows = node.rows ?? [];
-  const images = node.images ?? [];
-  const attachments = node.attachments ?? [];
-
   const update = (patch: Partial<SectionNode>) => onChange({ ...node, ...patch });
 
-  // Содержимое раздела: сохранённые элементы по порядку или старый текст,
-  // который показываем как первый абзац. При любом редактировании элементы
-  // переносятся в `content`, поэтому текст и списки больше не конфликтуют.
-  const storedContent = node.content ?? [];
-  const contentItems: SectionContent[] =
-    storedContent.length > 0
-      ? storedContent
-      : node.text
-        ? [
-            {
-              type: 'text',
-              text: node.text,
-              ...(node.textHtml ? { html: node.textHtml } : {}),
-            },
-          ]
-        : [];
+  const contentItems = sectionContentItems(node);
 
+  // Любое редактирование переносит всё содержимое в единый список `content`
+  // и очищает старые отдельные поля, чтобы элементы не дублировались.
   const setContent = (items: SectionContent[]) =>
     update({
       content: items.length > 0 ? items : undefined,
       text: undefined,
       textHtml: undefined,
+      images: undefined,
+      rows: undefined,
+      children: undefined,
+      attachments: undefined,
     });
+
+  const renderItem = (block: SectionContent, index: number) => {
+    const total = contentItems.length;
+    const onChangeItem = (next: SectionContent) =>
+      setContent(
+        contentItems.map((item, i) => (i === index ? next : item)),
+      );
+    const onDeleteItem = () =>
+      setContent(contentItems.filter((_, i) => i !== index));
+    const onMoveUpItem =
+      index > 0
+        ? () => setContent(swap(contentItems, index, index - 1))
+        : undefined;
+    const onMoveDownItem =
+      index < total - 1
+        ? () => setContent(swap(contentItems, index, index + 1))
+        : undefined;
+
+    if (block.type === 'section') {
+      return (
+        <SectionNodeEditor
+          key={block.section.id}
+          node={block.section}
+          depth={depth + 1}
+          onChange={(next) => onChangeItem({ type: 'section', section: next })}
+          onDelete={onDeleteItem}
+          onMoveUp={onMoveUpItem}
+          onMoveDown={onMoveDownItem}
+        />
+      );
+    }
+
+    if (block.type === 'table') {
+      return (
+        <SectionTableItemEditor
+          key={index}
+          block={block}
+          index={index}
+          total={total}
+          onChange={onChangeItem}
+          onDelete={onDeleteItem}
+          onMoveUp={onMoveUpItem}
+          onMoveDown={onMoveDownItem}
+        />
+      );
+    }
+
+    if (block.type === 'attachments') {
+      return (
+        <SectionAttachmentsItemEditor
+          key={index}
+          block={block}
+          index={index}
+          total={total}
+          onChange={onChangeItem}
+          onDelete={onDeleteItem}
+          onMoveUp={onMoveUpItem}
+          onMoveDown={onMoveDownItem}
+        />
+      );
+    }
+
+    return (
+      <SectionContentItemEditor
+        key={index}
+        block={block}
+        index={index}
+        total={total}
+        onChange={onChangeItem}
+        onDelete={onDeleteItem}
+        onMoveUp={onMoveUpItem}
+        onMoveDown={onMoveDownItem}
+      />
+    );
+  };
 
   return (
     <div
@@ -577,6 +744,7 @@ const SectionNodeEditor = ({
         onChange={(value) => update({ title: value, titleHtml: undefined })}
         placeholder="Заголовок строки, по которому нажимают"
       />
+
       <div className="admin-rows">
         <div className="admin-rows__head">
           <span className="admin-rows__title">
@@ -584,32 +752,7 @@ const SectionNodeEditor = ({
           </span>
         </div>
 
-        {contentItems.map((block, index) => (
-          <SectionContentItemEditor
-            key={index}
-            block={block}
-            index={index}
-            total={contentItems.length}
-            onChange={(next) =>
-              setContent(
-                contentItems.map((item, i) => (i === index ? next : item)),
-              )
-            }
-            onDelete={() =>
-              setContent(contentItems.filter((_, i) => i !== index))
-            }
-            onMoveUp={
-              index > 0
-                ? () => setContent(swap(contentItems, index, index - 1))
-                : undefined
-            }
-            onMoveDown={
-              index < contentItems.length - 1
-                ? () => setContent(swap(contentItems, index, index + 1))
-                : undefined
-            }
-          />
-        ))}
+        {contentItems.map(renderItem)}
 
         <div className="admin-add__buttons">
           {CONTENT_TYPES.map((type) => (
@@ -626,194 +769,6 @@ const SectionNodeEditor = ({
           ))}
         </div>
       </div>
-
-      <div className="admin-section-node__actions">
-        <button
-          type="button"
-          className="admin-btn admin-btn--small"
-          onClick={() => update({ children: [...children, createSectionNode()] })}
-        >
-          + Подраздел
-        </button>
-        <button
-          type="button"
-          className="admin-btn admin-btn--small"
-          onClick={() => update({ images: [...images, { src: '', alt: '' }] })}
-        >
-          + Изображение
-        </button>
-        <button
-          type="button"
-          className="admin-btn admin-btn--small"
-          onClick={() => update({ rows: [...rows, createSectionRow()] })}
-        >
-          + Строка таблицы
-        </button>
-        <button
-          type="button"
-          className="admin-btn admin-btn--small"
-          onClick={() =>
-            update({
-              attachments: [
-                ...attachments,
-                { id: uid(), name: '', url: '' },
-              ],
-            })
-          }
-        >
-          + Файл
-        </button>
-      </div>
-
-      {images.length > 0 ? (
-        <div className="admin-rows">
-          <div className="admin-rows__head">
-            <span className="admin-rows__title">
-              Изображения · {images.length}
-            </span>
-            <button
-              type="button"
-              className="admin-btn admin-btn--small"
-              onClick={() =>
-                update({ images: [...images, { src: '', alt: '' }] })
-              }
-            >
-              + Добавить изображение
-            </button>
-          </div>
-
-          {images.map((image, index) => (
-            <SectionImageEditor
-              key={index}
-              image={image}
-              index={index}
-              total={images.length}
-              onChange={(next) =>
-                update({
-                  images: images.map((item, i) =>
-                    i === index ? next : item,
-                  ),
-                })
-              }
-              onDelete={() =>
-                update({ images: images.filter((_, i) => i !== index) })
-              }
-              onMoveUp={
-                index > 0
-                  ? () => update({ images: swap(images, index, index - 1) })
-                  : undefined
-              }
-              onMoveDown={
-                index < images.length - 1
-                  ? () => update({ images: swap(images, index, index + 1) })
-                  : undefined
-              }
-            />
-          ))}
-        </div>
-      ) : null}
-
-      <div className="admin-rows">
-        <div className="admin-rows__head">
-          <span className="admin-rows__title">
-            Таблица · строк: {rows.length}
-          </span>
-          <button
-            type="button"
-            className="admin-btn admin-btn--small"
-            onClick={() => update({ rows: [...rows, createSectionRow()] })}
-          >
-            + Добавить строку
-          </button>
-        </div>
-
-        {rows.map((row, index) => (
-          <SectionRowEditor
-            key={row.id}
-            row={row}
-            index={index}
-            total={rows.length}
-            onChange={(next) =>
-              update({ rows: rows.map((item, i) => (i === index ? next : item)) })
-            }
-            onDuplicate={() =>
-              update({
-                rows: [
-                  ...rows.slice(0, index + 1),
-                  cloneSectionRow(row),
-                  ...rows.slice(index + 1),
-                ],
-              })
-            }
-            onMoveUp={
-              index > 0
-                ? () => update({ rows: swap(rows, index, index - 1) })
-                : undefined
-            }
-            onMoveDown={
-              index < rows.length - 1
-                ? () => update({ rows: swap(rows, index, index + 1) })
-                : undefined
-            }
-            onDelete={() =>
-              update({ rows: rows.filter((_, i) => i !== index) })
-            }
-          />
-        ))}
-
-        <button
-          type="button"
-          className="admin-btn admin-btn--small admin-rows__add"
-          onClick={() => update({ rows: [...rows, createSectionRow()] })}
-        >
-          + Добавить ещё строку
-        </button>
-      </div>
-
-      {children.length > 0 ? (
-        <div className="admin-section-children">
-          {children.map((child, index) => (
-            <SectionNodeEditor
-              key={child.id}
-              node={child}
-              depth={depth + 1}
-              onChange={(next) =>
-                update({
-                  children: children.map((item, i) =>
-                    i === index ? next : item,
-                  ),
-                })
-              }
-              onDelete={() =>
-                update({ children: children.filter((_, i) => i !== index) })
-              }
-              onMoveUp={
-                index > 0
-                  ? () =>
-                      update({
-                        children: swap(children, index, index - 1),
-                      })
-                  : undefined
-              }
-              onMoveDown={
-                index < children.length - 1
-                  ? () =>
-                      update({
-                        children: swap(children, index, index + 1),
-                      })
-                  : undefined
-              }
-            />
-          ))}
-        </div>
-      ) : null}
-
-      {attachments.length > 0 ? (
-        <AttachmentsEditor
-          items={attachments}
-          onChange={(items) => update({ attachments: items })}
-        />
-      ) : null}
     </div>
   );
 };
