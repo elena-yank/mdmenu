@@ -61,7 +61,7 @@ export const InfoModal = ({ activeModal, onClose }: InfoModalProps) => {
             </Div>
             {/*
               Кнопка закреплена внизу области прокрутки: в длинных окнах
-              (например, «Придира») на телефоне до неё иначе сложно добраться.
+              (например, «Персонажи») на телефоне до неё иначе сложно добраться.
             */}
             <div className="modal-actions">
               <Button size="l" mode="secondary" stretched onClick={onClose}>

@@ -9,13 +9,13 @@ export const EDITABLE_TILE_IDS: EditableTileId[] = ['distribution', 'stick'];
 
 export const TILE_LABELS: Record<EditableTileId, string> = {
   distribution: 'Учебники',
-  stick: 'Получить палочку',
+  stick: 'Локации',
 };
 
 export interface TileLink {
   /** Ссылка, по которой открывается плитка. */
   url: string;
-  /** id мини-приложения — только для плитки «Получить палочку». */
+  /** id мини-приложения — только для плитки «Локации». */
   appId?: number;
 }
 

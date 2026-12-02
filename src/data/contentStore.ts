@@ -39,9 +39,21 @@ export const EDITABLE_MODAL_IDS: EditableModalId[] = [
 export const MODAL_LABELS: Record<EditableModalId, string> = {
   info: 'Информация',
   distribution: 'Учебники',
-  stick: 'Получить палочку',
-  administration: 'Администрация',
-  pridira: 'Придира',
+  stick: 'Локации',
+  administration: 'Новости',
+  pridira: 'Персонажи',
+};
+
+/**
+ * Прежние названия страниц → новые. Нужны, чтобы уже опубликованные
+ * заголовки окон переименовывались автоматически, но заданные вручную
+ * администратором названия не затрагивались.
+ */
+const MODAL_TITLE_RENAMES: Partial<Record<EditableModalId, Record<string, string>>> = {
+  distribution: { Распределение: 'Учебники' },
+  stick: { 'Получить палочку': 'Локации' },
+  administration: { Администрация: 'Новости' },
+  pridira: { Придира: 'Персонажи' },
 };
 
 /** Ключ в localStorage, под которым лежат правки. */
@@ -222,11 +234,12 @@ export const normalizeContent = (raw: unknown): ContentMap => {
       result[id] = defaults[id];
     }
 
-    // Миграция: раздел «Распределение» переименован в «Учебники».
+    // Миграция названий страниц (например, «Администрация» → «Новости»).
     // Старое сохранённое название меняем на новое, остальные заголовки,
     // которые администратор задал сам, не трогаем.
-    if (id === 'distribution' && result[id].modalTitle === 'Распределение') {
-      result[id].modalTitle = 'Учебники';
+    const renamed = MODAL_TITLE_RENAMES[id]?.[result[id].modalTitle];
+    if (renamed) {
+      result[id].modalTitle = renamed;
     }
   }
 

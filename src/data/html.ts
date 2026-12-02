@@ -437,7 +437,7 @@ const sectionRowsToHtml = (rows: SectionRow[]): string =>
       const cells = `${sectionCellToHtml(row.left)}${row.right ? sectionCellToHtml(row.right) : ''}`;
       const rowText =
         row.textHtml ?? (row.text ? multilineToHtml(row.text) : '');
-      const text = rowText ? `<p>${rowText}</p>` : '';
+      const text = rowText ? `<p${styleAttr(row.style)}>${rowText}</p>` : '';
       return `<div>${cells}${text}</div>`;
     })
     .join('');
@@ -451,16 +451,16 @@ const sectionContentToHtml = (block: SectionContent): string => {
   switch (block.type) {
     case 'text': {
       const html = block.html ?? multilineToHtml(block.text);
-      return html ? `<p>${html}</p>` : '';
+      return html ? `<p${styleAttr(block.style)}>${html}</p>` : '';
     }
     case 'heading': {
       const level = headingLevel(block.level);
       const html = block.html ?? multilineToHtml(block.text);
-      return html ? `<h${level}>${html}</h${level}>` : '';
+      return html ? `<h${level}${styleAttr(block.style)}>${html}</h${level}>` : '';
     }
     case 'quote': {
       const html = block.html ?? multilineToHtml(block.text);
-      return html ? `<blockquote>${html}</blockquote>` : '';
+      return html ? `<blockquote${styleAttr(block.style)}>${html}</blockquote>` : '';
     }
     case 'image':
       return imageToHtml(block.src, block.alt, block.caption, block.href);
@@ -476,7 +476,8 @@ const sectionContentToHtml = (block: SectionContent): string => {
       if (!items) {
         return '';
       }
-      return block.ordered ? `<ol>${items}</ol>` : `<ul>${items}</ul>`;
+      const style = styleAttr(block.style);
+      return block.ordered ? `<ol${style}>${items}</ol>` : `<ul${style}>${items}</ul>`;
     }
     case 'table':
       return sectionRowsToHtml(block.rows);
@@ -711,13 +712,16 @@ const parseSection = (details: Element): SectionNode => {
   // после него не терялся и не менялся местами.
   const content: SectionContent[] = [];
 
-  const addText = (text: string, html?: string) => {
+  const addText = (text: string, html?: string, style?: BlockStyle) => {
     if (!text) {
       return;
     }
-    const block: SectionContent = html
-      ? { type: 'text', text, html }
-      : { type: 'text', text };
+    const block: SectionContent = {
+      type: 'text',
+      text,
+      ...(html ? { html } : {}),
+      ...(style ? { style } : {}),
+    };
     content.push(block);
     node.text = node.text ? `${node.text}\n${text}` : text;
     // Форматирование (жирный, курсив, ссылки) сохраняем отдельно:
@@ -733,11 +737,13 @@ const parseSection = (details: Element): SectionNode => {
       return;
     }
     const level = Number(element.tagName.slice(1));
+    const style = readStyle(element);
     content.push({
       type: 'heading',
       text,
       level: headingLevel(level),
       ...(hasInlineMarkup(element) ? { html: element.innerHTML } : {}),
+      ...(style ? { style } : {}),
     });
   };
 
@@ -746,10 +752,12 @@ const parseSection = (details: Element): SectionNode => {
     if (!text) {
       return;
     }
+    const style = readStyle(element);
     content.push({
       type: 'quote',
       text,
       ...(hasInlineMarkup(element) ? { html: element.innerHTML } : {}),
+      ...(style ? { style } : {}),
     });
   };
 
@@ -783,11 +791,13 @@ const parseSection = (details: Element): SectionNode => {
       return;
     }
     const markup = items.some((item) => hasInlineMarkup(item));
+    const style = readStyle(list);
     const block: SectionContent = {
       type: 'list',
       items: items.map((item) => nodeText(item).trim()),
       ...(list.tagName.toLowerCase() === 'ol' ? { ordered: true } : {}),
       ...(markup ? { itemsHtml: items.map((item) => item.innerHTML) } : {}),
+      ...(style ? { style } : {}),
     };
     content.push(block);
     // Текст, оказавшийся внутри списка вне пунктов, не теряем.
@@ -858,6 +868,7 @@ const parseSection = (details: Element): SectionNode => {
       addText(
         nodeText(child).trim(),
         hasInlineMarkup(child) ? child.innerHTML : undefined,
+        readStyle(child),
       );
       continue;
     }
@@ -874,10 +885,24 @@ const parseSection = (details: Element): SectionNode => {
     if (tag !== 'div') {
       const text = nodeText(child).trim();
       if (text) {
-        addText(text);
+        addText(text, undefined, readStyle(child));
       }
       continue;
     }
+
+    // Браузер оборачивает выровненный текст в <div style="text-align: …">.
+    // Это обычный абзац, а не строка таблицы: сохраняем текст и оформление.
+    if (child.children.length === 0) {
+      const text = nodeText(child).trim();
+      if (text) {
+        addText(text, undefined, readStyle(child));
+      }
+      continue;
+    }
+
+    // Оформление самого <div> (например, выравнивание) переносим на
+    // вложенные абзацы, если у них нет собственных стилей.
+    const containerStyle = readStyle(child);
 
     const figures = Array.from(child.children).filter(
       (entry) => entry.tagName.toLowerCase() === 'figure',
@@ -924,6 +949,10 @@ const parseSection = (details: Element): SectionNode => {
         if (textElement && hasInlineMarkup(textElement)) {
           row.textHtml = textElement.innerHTML;
         }
+        const textStyle = textElement ? readStyle(textElement) : undefined;
+        if (textStyle) {
+          row.style = textStyle;
+        }
         content.push({ type: 'table', rows: [row] });
       }
       // Дополнительные картинки, абзацы и списки внутри того же блока
@@ -935,7 +964,7 @@ const parseSection = (details: Element): SectionNode => {
         if (entryNode.nodeType === 3) {
           const text = (entryNode.textContent ?? '').trim();
           if (text) {
-            addText(text);
+            addText(text, undefined, containerStyle);
           }
           continue;
         }
@@ -951,6 +980,7 @@ const parseSection = (details: Element): SectionNode => {
           addText(
             nodeText(entry).trim(),
             hasInlineMarkup(entry) ? entry.innerHTML : undefined,
+            readStyle(entry) ?? containerStyle,
           );
         } else if (entryTag === 'ul' || entryTag === 'ol') {
           addListOrFiles(entry);
@@ -959,7 +989,7 @@ const parseSection = (details: Element): SectionNode => {
         } else if (!addElementContent(entry)) {
           const entryText = nodeText(entry).trim();
           if (entryText) {
-            addText(entryText);
+            addText(entryText, undefined, readStyle(entry) ?? containerStyle);
           }
         }
       }
@@ -971,7 +1001,7 @@ const parseSection = (details: Element): SectionNode => {
       if (entryNode.nodeType === 3) {
         const text = (entryNode.textContent ?? '').trim();
         if (text) {
-          addText(text);
+          addText(text, undefined, containerStyle);
         }
         continue;
       }
@@ -988,11 +1018,12 @@ const parseSection = (details: Element): SectionNode => {
         addText(
           nodeText(entry).trim(),
           hasInlineMarkup(entry) ? entry.innerHTML : undefined,
+          readStyle(entry) ?? containerStyle,
         );
       } else if (!addElementContent(entry)) {
         const entryText = nodeText(entry).trim();
         if (entryText) {
-          addText(entryText);
+          addText(entryText, undefined, readStyle(entry) ?? containerStyle);
         }
       }
     }

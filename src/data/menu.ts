@@ -73,7 +73,7 @@ export interface StaffCard {
   href: string;
 }
 
-/** Изображение в строке таблицы раздела «Придира». */
+/** Изображение в строке таблицы раздела «Персонажи». */
 export interface SectionImage {
   src: string;
   alt?: string;
@@ -94,6 +94,8 @@ export interface SectionRow {
   text?: string;
   /** HTML-вариант текста с форматированием из визуального редактора. */
   textHtml?: string;
+  /** Оформление текста строки (например, выравнивание). */
+  style?: BlockStyle;
 }
 
 /**
@@ -104,13 +106,14 @@ export interface SectionRow {
  * подразделы — в произвольном порядке.
  */
 export type SectionContent =
-  | { type: 'text'; text: string; html?: string }
+  | { type: 'text'; text: string; html?: string; style?: BlockStyle }
   | {
       type: 'heading';
       text: string;
       /** Уровень заголовка: 2 — крупный, 3 — средний, 4 — мелкий. */
       level?: 2 | 3 | 4;
       html?: string;
+      style?: BlockStyle;
     }
   | {
       type: 'list';
@@ -118,6 +121,7 @@ export type SectionContent =
       items: string[];
       /** HTML-варианты пунктов, если в них есть форматирование. */
       itemsHtml?: string[];
+      style?: BlockStyle;
     }
   | {
       type: 'image';
@@ -126,7 +130,7 @@ export type SectionContent =
       caption?: string;
       href?: string;
     }
-  | { type: 'quote'; text: string; html?: string }
+  | { type: 'quote'; text: string; html?: string; style?: BlockStyle }
   | { type: 'divider' }
   /** Таблица «картинки в ряд + текст» как отдельный элемент в общем потоке. */
   | { type: 'table'; rows: SectionRow[] }
@@ -280,33 +284,33 @@ export const MENU_ITEMS: MenuItem[] = [
   {
     kind: 'modal',
     id: 'stick',
-    title: 'Получить палочку',
+    title: 'Локации',
     image: wandImage,
     widgetImage: wandWidgetImage,
     accent: '#262322',
-    modalTitle: 'Получить палочку',
+    modalTitle: 'Локации',
     closeLabel: CLOSE_LABEL,
     blocks: HELLO_BLOCKS,
   },
   {
     kind: 'modal',
     id: 'administration',
-    title: 'Администрация',
+    title: 'Новости',
     image: adminImage,
     widgetImage: adminWidgetImage,
     accent: '#27253A',
-    modalTitle: 'Администрация',
+    modalTitle: 'Новости',
     closeLabel: CLOSE_LABEL,
     blocks: HELLO_BLOCKS,
   },
   {
     kind: 'modal',
     id: 'pridira',
-    title: 'Придира',
+    title: 'Персонажи',
     image: quibblerImage,
     widgetImage: quibblerWidgetImage,
     accent: '#591919',
-    modalTitle: 'Придира',
+    modalTitle: 'Персонажи',
     closeLabel: CLOSE_LABEL,
     blocks: HELLO_BLOCKS,
   },

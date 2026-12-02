@@ -99,7 +99,7 @@ export const buildCommunityAppLink = (
  *   нужное модальное окно. Без `group_id` остаётся прямая ссылка с hash.
  */
 const menuItemLink = (appId: number, item: MenuItem, groupId?: number): string => {
-  // Ссылки «Учебники» и «Получить палочку» можно менять в редакторе.
+  // Ссылки «Учебники» и «Локации» можно менять в редакторе.
   const override = getTileLinkOverride(item.id);
 
   if (item.kind === 'link') {
@@ -122,9 +122,58 @@ const menuItemLink = (appId: number, item: MenuItem, groupId?: number): string =
  */
 const UPLOADED_ICON_IDS = widgetIconIds as Record<string, string>;
 
+/**
+ * Сообщество, в коллекции которого лежат картинки из `widgetIcons.json`.
+ *
+ * `icon_id` вида `231077762_2085452` — это картинка из коллекции сообщества
+ * `231077762`, и VK разрешает использовать её **только в этом сообществе**.
+ * Если подставить такие идентификаторы в виджет другого сообщества, VK
+ * отклоняет установку с ошибкой
+ * `One of the parameters specified was missing or invalid: tiles[0].icon_id is empty`
+ * — именно её и видит администратор при установке.
+ *
+ * Возвращает id сообщества или `null`, если файл пуст, неполон или в нём
+ * смешаны картинки разных сообществ.
+ */
+export const getWidgetIconsGroupId = (): number | null => {
+  const groups = new Set<number>();
+
+  for (const item of MENU_ITEMS) {
+    const iconId = UPLOADED_ICON_IDS[item.id];
+    if (!iconId) {
+      return null;
+    }
+
+    // Картинка из коллекции сообщества: `<group_id>_<photo_id>`.
+    // Формы `club123`, `id123`, `app123` (фото профиля) сообществом не считаем.
+    const match = /^(\d+)_/.exec(iconId);
+    if (!match) {
+      return null;
+    }
+    groups.add(Number(match[1]));
+  }
+
+  return groups.size === 1 ? [...groups][0] : null;
+};
+
+/**
+ * Подходят ли картинки из `widgetIcons.json` для указанного сообщества.
+ *
+ * Без `groupId` проверяется только полнота файла (так собирается виджет для
+ * предпросмотра без контекста сообщества).
+ */
+export const hasWidgetIconsForGroup = (groupId?: number): boolean => {
+  if (!MENU_ITEMS.every((item) => Boolean(UPLOADED_ICON_IDS[item.id]))) {
+    return false;
+  }
+  if (!groupId) {
+    return true;
+  }
+  return getWidgetIconsGroupId() === groupId;
+};
+
 /** Все ли картинки виджета уже загружены (по данным `widgetIcons.json`). */
-export const hasAllWidgetIcons = (): boolean =>
-  MENU_ITEMS.every((item) => Boolean(UPLOADED_ICON_IDS[item.id]));
+export const hasAllWidgetIcons = (): boolean => hasWidgetIconsForGroup();
 
 /** Идентификаторы картинок, которые уже лежат в коллекции сообщества. */
 export const getStoredWidgetIconIds = (): Record<string, string> => ({ ...UPLOADED_ICON_IDS });
@@ -135,7 +184,9 @@ export const getStoredWidgetIconIds = (): Record<string, string> => ({ ...UPLOAD
  * VK принимает картинку только как идентификатор изображения из коллекции
  * сообщества (160×240). Источник выбирается так:
  * 1. идентификаторы, загруженные только что из приложения (переданы в `iconIds`);
- * 2. идентификаторы из `src/data/widgetIcons.json`;
+ * 2. идентификаторы из `src/data/widgetIcons.json` — только если они загружены
+ *    в коллекцию того же сообщества (`icon_id` из чужой коллекции VK не видит
+ *    и отвечает `tiles[0].icon_id is empty`);
  * 3. `club<group_id>` — фото сообщества (VK может показать пустой квадрат,
  *    но `icon_id` для `tiles` обязателен, иначе VK отклоняет виджет);
  * 4. если не известен и `group_id` — `icon_id` не передаём.
@@ -147,7 +198,7 @@ const resolveTileIconId = (
   const source =
     iconIds && MENU_ITEMS.every((item) => iconIds[item.id])
       ? iconIds
-      : MENU_ITEMS.every((item) => UPLOADED_ICON_IDS[item.id])
+      : hasWidgetIconsForGroup(groupId)
         ? UPLOADED_ICON_IDS
         : undefined;
 

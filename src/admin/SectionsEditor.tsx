@@ -1,4 +1,5 @@
 import type {
+  BlockStyle,
   SectionContent,
   SectionNode,
   SectionRow,
@@ -57,6 +58,50 @@ const CONTENT_TYPES: SectionContent['type'][] = [
   'attachments',
   'section',
 ];
+
+type TextAlign = NonNullable<BlockStyle['textAlign']>;
+
+/** Обновляет выравнивание, не теряя остальное оформление блока. */
+const withAlign = (
+  style: BlockStyle | undefined,
+  textAlign?: TextAlign,
+): BlockStyle | undefined => {
+  const next: BlockStyle = { ...(style ?? {}) };
+  if (textAlign) {
+    next.textAlign = textAlign;
+  } else {
+    delete next.textAlign;
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
+};
+
+/** Выбор выравнивания текста для абзаца, заголовка или цитаты. */
+const AlignField = ({
+  value,
+  onChange,
+}: {
+  value?: TextAlign;
+  onChange: (value?: TextAlign) => void;
+}) => (
+  <select
+    className="admin-select"
+    title="Выравнивание текста"
+    value={value ?? ''}
+    onChange={(event) => {
+      const next = event.target.value;
+      onChange(
+        next === 'left' || next === 'center' || next === 'right'
+          ? next
+          : undefined,
+      );
+    }}
+  >
+    <option value="">Выравнивание: по умолчанию</option>
+    <option value="left">Слева</option>
+    <option value="center">По центру</option>
+    <option value="right">Справа</option>
+  </select>
+);
 
 /** Создаёт пустой элемент содержимого раздела. */
 const createContentBlock = (type: SectionContent['type']): SectionContent => {
@@ -330,6 +375,12 @@ const SectionRowEditor = ({
         onChange={(value) => update({ text: value, textHtml: undefined })}
         placeholder="Текст под изображениями (на всю ширину таблицы)"
       />
+      <AlignField
+        value={row.style?.textAlign}
+        onChange={(textAlign) =>
+          update({ style: withAlign(row.style, textAlign) })
+        }
+      />
     </div>
   );
 };
@@ -366,19 +417,35 @@ const SectionContentItemEditor = ({
     />
 
     {block.type === 'text' ? (
-      <TextArea
-        value={block.text}
-        onChange={(text) => onChange({ type: 'text', text })}
-        placeholder="Текст абзаца"
-      />
+      <>
+        <TextArea
+          value={block.text}
+          onChange={(text) => onChange({ ...block, text, html: undefined })}
+          placeholder="Текст абзаца"
+        />
+        <AlignField
+          value={block.style?.textAlign}
+          onChange={(textAlign) =>
+            onChange({ ...block, style: withAlign(block.style, textAlign) })
+          }
+        />
+      </>
     ) : null}
 
     {block.type === 'quote' ? (
-      <TextArea
-        value={block.text}
-        onChange={(text) => onChange({ type: 'quote', text })}
-        placeholder="Текст цитаты"
-      />
+      <>
+        <TextArea
+          value={block.text}
+          onChange={(text) => onChange({ ...block, text, html: undefined })}
+          placeholder="Текст цитаты"
+        />
+        <AlignField
+          value={block.style?.textAlign}
+          onChange={(textAlign) =>
+            onChange({ ...block, style: withAlign(block.style, textAlign) })
+          }
+        />
+      </>
     ) : null}
 
     {block.type === 'heading' ? (
@@ -402,6 +469,12 @@ const SectionContentItemEditor = ({
           <option value="3">Заголовок 3 уровня</option>
           <option value="4">Заголовок 4 уровня</option>
         </select>
+        <AlignField
+          value={block.style?.textAlign}
+          onChange={(textAlign) =>
+            onChange({ ...block, style: withAlign(block.style, textAlign) })
+          }
+        />
       </>
     ) : null}
 
@@ -779,7 +852,7 @@ const swap = <T,>(items: T[], a: number, b: number): T[] => {
   return next;
 };
 
-/** Редактор вложенного списка разделов окна «Придира». */
+/** Редактор вложенного списка разделов окна «Персонажи». */
 export const SectionsEditor = ({
   items,
   onChange,

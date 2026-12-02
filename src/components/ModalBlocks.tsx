@@ -139,10 +139,15 @@ const SectionContentView = ({
             <p
               key={index}
               className="modal-section__text"
+              style={styleToCss(block.style)}
               dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.html) }}
             />
           ) : (
-            <p key={index} className="modal-section__text">
+            <p
+              key={index}
+              className="modal-section__text"
+              style={styleToCss(block.style)}
+            >
               {block.text}
             </p>
           );
@@ -153,10 +158,15 @@ const SectionContentView = ({
             <HeadingTag
               key={index}
               className="modal-section__heading"
+              style={styleToCss(block.style)}
               dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.html) }}
             />
           ) : (
-            <HeadingTag key={index} className="modal-section__heading">
+            <HeadingTag
+              key={index}
+              className="modal-section__heading"
+              style={styleToCss(block.style)}
+            >
               {block.text}
             </HeadingTag>
           );
@@ -166,10 +176,15 @@ const SectionContentView = ({
             <blockquote
               key={index}
               className="modal-section__quote"
+              style={styleToCss(block.style)}
               dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.html) }}
             />
           ) : (
-            <blockquote key={index} className="modal-section__quote">
+            <blockquote
+              key={index}
+              className="modal-section__quote"
+              style={styleToCss(block.style)}
+            >
               {block.text}
             </blockquote>
           );
@@ -196,9 +211,13 @@ const SectionContentView = ({
             />
           ));
           return block.ordered ? (
-            <ol key={index}>{items}</ol>
+            <ol key={index} style={styleToCss(block.style)}>
+              {items}
+            </ol>
           ) : (
-            <ul key={index}>{items}</ul>
+            <ul key={index} style={styleToCss(block.style)}>
+              {items}
+            </ul>
           );
         }
         case 'table':
@@ -215,12 +234,18 @@ const SectionContentView = ({
                   {row.textHtml ? (
                     <div
                       className="modal-section__rowtext"
+                      style={styleToCss(row.style)}
                       dangerouslySetInnerHTML={{
                         __html: sanitizeHtml(row.textHtml),
                       }}
                     />
                   ) : row.text ? (
-                    <div className="modal-section__rowtext">{row.text}</div>
+                    <div
+                      className="modal-section__rowtext"
+                      style={styleToCss(row.style)}
+                    >
+                      {row.text}
+                    </div>
                   ) : null}
                 </div>
               ))}
@@ -230,11 +255,7 @@ const SectionContentView = ({
           return <AttachmentsView key={index} items={block.items} />;
         case 'section':
           return (
-            <SectionView
-              key={block.section.id}
-              node={block.section}
-              depth={depth + 1}
-            />
+            <SectionView key={index} node={block.section} depth={depth + 1} />
           );
         default:
           return null;
@@ -244,7 +265,7 @@ const SectionContentView = ({
 );
 
 /**
- * Вложенный раздел «Придиры»: строка-заголовок раскрывает содержимое —
+ * Вложенный раздел «Персонажей»: строка-заголовок раскрывает содержимое —
  * подразделы, таблицу «два изображения в ряд + текст под ними» и файлы.
  */
 const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
@@ -311,12 +332,16 @@ const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
                       {row.textHtml ? (
                         <div
                           className="modal-section__rowtext"
+                          style={styleToCss(row.style)}
                           dangerouslySetInnerHTML={{
                             __html: sanitizeHtml(row.textHtml),
                           }}
                         />
                       ) : row.text ? (
-                        <div className="modal-section__rowtext">
+                        <div
+                          className="modal-section__rowtext"
+                          style={styleToCss(row.style)}
+                        >
                           {row.text}
                         </div>
                       ) : null}
@@ -325,8 +350,15 @@ const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
                 </div>
               ) : null}
 
-              {node.children?.map((child) => (
-                <SectionView key={child.id} node={child} depth={depth + 1} />
+              {/*
+                Ключи — индексы, а не id: при каждом изменении в редакторе
+                разделы разбираются заново и получают новые id. Если ключ
+                меняется, React пересоздаёт <details>, и раскрытый раздел
+                в предпросмотре мгновенно сворачивается. С индексом узел
+                переиспользуется, поэтому раскрытие сохраняется.
+              */}
+              {node.children?.map((child, index) => (
+                <SectionView key={index} node={child} depth={depth + 1} />
               ))}
 
               {node.attachments && node.attachments.length > 0 ? (
@@ -524,8 +556,13 @@ export const ModalBlocks = ({ blocks }: { blocks: ModalBlock[] }) => (
         case 'sections':
           return (
             <div key={index} className="modal-sections" style={css}>
-              {block.items.map((section) => (
-                <SectionView key={section.id} node={section} depth={0} />
+              {/* Ключ-индекс сохраняет раскрытие раздела при перерисовке. */}
+              {block.items.map((section, sectionIndex) => (
+                <SectionView
+                  key={sectionIndex}
+                  node={section}
+                  depth={0}
+                />
               ))}
             </div>
           );

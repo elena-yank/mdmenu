@@ -207,7 +207,7 @@ export const App = () => {
      * Пока WebView не перезагружен, `VKWebAppGetLaunchParams` может вернуть
      * `hash` первого запуска. Повторно тот же раздел не применяем, иначе он
      * перекрывает раздел, выбранный в виджете: открыли «Информацию», закрыли,
-     * нажали «Администрацию», а приложение снова показало «Информацию».
+     * нажали «Новости», а приложение снова показало «Информацию».
      *
      * `allowSame` разрешает повторное применение того же раздела — нужен,
      * когда адрес страницы не содержит фрагмент и раздел известен только
@@ -449,9 +449,10 @@ export const App = () => {
     });
   }, []);
 
-  // Уведомление об установке виджета скрываем самостоятельно.
+  // Успешное уведомление скрываем сами, а ошибку оставляем на экране:
+  // текст ошибки VK длинный, и за 5 секунд его не прочитать.
   useEffect(() => {
-    if (!toast) {
+    if (!toast || !toast.success) {
       return;
     }
     const timer = window.setTimeout(() => setToast(null), 5000);
@@ -492,6 +493,27 @@ export const App = () => {
       return;
     }
     setActiveModal(item.id);
+  };
+
+  /**
+   * Переводит ошибку VK в понятный текст.
+   *
+   * Самая частая ошибка установки — `One of the parameters specified was
+   * missing or invalid: tiles[0].icon_id is empty`: VK не нашёл картинку
+   * плитки в коллекции того сообщества, куда ставится виджет. Приложение
+   * теперь загружает картинки в коллекцию выбранного сообщества само,
+   * поэтому подсказываем просто повторить установку.
+   */
+  const widgetErrorMessage = (message: string): string => {
+    if (/icon_id|tiles/i.test(message)) {
+      return (
+        `${message}. VK не нашёл картинки плиток в коллекции этого сообщества. ` +
+        'Нажмите «Виджет» ещё раз — приложение загрузит картинки заново. ' +
+        'Если повторится, проверьте право app_widget и запустите ' +
+        'npm run widget:icons с ключом этого сообщества.'
+      );
+    }
+    return message;
   };
 
   const handleInstallWidget = async () => {
@@ -540,11 +562,19 @@ export const App = () => {
           ? 'Установка виджета отменена.'
           : result.reason === 'not-in-vk'
             ? 'Установить виджет можно только внутри ВКонтакте.'
-            : result.message;
+            : widgetErrorMessage(result.message);
 
       setToast({ success: false, text });
-    } catch {
-      setToast({ success: false, text: 'Не удалось установить виджет. Попробуйте ещё раз.' });
+    } catch (error) {
+      console.error('[widget] установка не удалась', error);
+      setToast({
+        success: false,
+        text: widgetErrorMessage(
+          error instanceof Error && error.message
+            ? error.message
+            : 'Не удалось установить виджет. Попробуйте ещё раз.',
+        ),
+      });
     } finally {
       setInstalling(false);
     }
