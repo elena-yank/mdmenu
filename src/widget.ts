@@ -107,28 +107,47 @@ export const normalizeVkAppUrl = (url: string): string =>
   url.replace(/^https?:\/\/(?:www\.)?vk\.ru\/app/i, 'https://vk.com/app');
 
 /**
- * Куда ведёт плитка:
- * - плитка-приложение открывает своё мини-приложение в контексте сообщества
- *   (`vk.com/app<id>_-<group_id>`), чтобы VK показал его поверх страницы
- *   сообщества, а не отдельной страницей;
- * - плитка-раздел тоже открывается в контексте сообщества (поверх страницы
- *   сообщества) и передаёт раздел через `#` — приложение сразу показывает
- *   нужное модальное окно. Без `group_id` остаётся прямая ссылка с hash.
+ * Формат ссылок в виджете:
+ * - `community` — `vk.com/app<id>_-<group>`: на десктопе VK открывает
+ *   приложение поверх страницы сообщества;
+ * - `plain` — `vk.com/app<id>`: прямой deep link, который мобильные клиенты
+ *   VK гарантированно распознают как запуск мини-приложения. Ссылка
+ *   `_-<group>` в мобильных клиентах может быть обработана как обычная
+ *   страница сообщества и открыта во встроенном браузере — тогда вместо
+ *   приложения пользователь видит URL сайта (`https://<домен>/schoolmenu`);
+ * - `auto` — `community`, если известен `group_id`, иначе `plain`.
  */
-const menuItemLink = (appId: number, item: MenuItem, groupId?: number): string => {
+export type WidgetLinkMode = 'auto' | 'community' | 'plain';
+
+/**
+ * Куда ведёт плитка:
+ * - плитка-приложение открывает своё мини-приложение (в контексте сообщества
+ *   или прямой ссылкой — зависит от `mode`);
+ * - плитка-раздел открывает приложение и передаёт раздел через `#` — оно
+ *   сразу показывает нужное модальное окно. Без `group_id` остаётся прямая
+ *   ссылка с hash.
+ */
+const menuItemLink = (
+  appId: number,
+  item: MenuItem,
+  groupId?: number,
+  mode: WidgetLinkMode = 'auto',
+): string => {
   // Ссылки «Учебники» и «Локации» можно менять в редакторе.
   const override = getTileLinkOverride(item.id);
+  const useCommunity =
+    Boolean(groupId) && (mode === 'community' || mode === 'auto');
 
   if (item.kind === 'link') {
     return normalizeVkAppUrl(override?.url ?? item.url);
   }
   if (item.kind === 'app') {
     const resolvedAppId = override?.appId ?? item.appId;
-    return groupId
+    return useCommunity && groupId
       ? buildCommunityAppLink(resolvedAppId, groupId)
       : normalizeVkAppUrl(override?.url ?? item.url);
   }
-  return groupId
+  return useCommunity && groupId
     ? buildCommunityAppLink(appId, groupId, item.id)
     : buildAppLink(appId, item.id);
 };
@@ -234,11 +253,18 @@ export const buildCommunityWidget = (
   type: CommunityWidgetType = DEFAULT_WIDGET_TYPE,
   iconIds?: Record<string, string>,
   groupId?: number,
+  linkMode: WidgetLinkMode = 'auto',
 ): CommunityWidgetData => {
+  const useCommunity =
+    Boolean(groupId) && (linkMode === 'community' || linkMode === 'auto');
   const footer = {
     more: 'Открыть меню',
-    // В контексте сообщества футер открывает приложение поверх его страницы.
-    more_url: groupId ? buildCommunityAppLink(appId, groupId) : buildAppLink(appId),
+    // В контексте сообщества футер открывает приложение поверх его страницы,
+    // прямой ссылкой — обычный запуск мини-приложения.
+    more_url:
+      useCommunity && groupId
+        ? buildCommunityAppLink(appId, groupId)
+        : buildAppLink(appId),
   };
 
   if (type === 'tiles') {
@@ -251,7 +277,7 @@ export const buildCommunityWidget = (
         // Показываем только названия пунктов — без подписей.
         const tile: WidgetTile = {
           title: item.title,
-          url: menuItemLink(appId, item, groupId),
+          url: menuItemLink(appId, item, groupId, linkMode),
         };
         const icon = iconId(item);
         if (icon) {
@@ -267,7 +293,7 @@ export const buildCommunityWidget = (
     title: WIDGET_TITLE,
     rows: MENU_ITEMS.map((item) => ({
       title: item.title,
-      title_url: menuItemLink(appId, item, groupId),
+      title_url: menuItemLink(appId, item, groupId, linkMode),
     })),
     ...footer,
   };
@@ -275,14 +301,41 @@ export const buildCommunityWidget = (
 
 /**
  * Код виджета на VKScript: VK выполняет его и рисует блок в зоне виджета.
- * Формат — `return { ... };`, где объект описывает виджет выбранного типа.
+ *
+ * Для десктопа (`Args.platform == "web"`) оставляем ссылки в контексте
+ * сообщества, чтобы приложение открывалось поверх страницы сообщества.
+ * В мобильных клиентах используем прямые `vk.com/app<id>#<раздел>`: это
+ * единственная форма, которую клиент гарантированно распознаёт как запуск
+ * мини-приложения. Иначе плитка открывается во встроенном браузере по URL
+ * сайта приложения, и пользователь видит `https://<домен>/schoolmenu`
+ * вместо приложения внутри ВКонтакте.
+ *
+ * @see https://dev.vk.com/ru/api/community-apps-widgets/getting-started
  */
 export const buildWidgetCode = (
   appId: number,
   type: CommunityWidgetType = DEFAULT_WIDGET_TYPE,
   iconIds?: Record<string, string>,
   groupId?: number,
-): string => `return ${JSON.stringify(buildCommunityWidget(appId, type, iconIds, groupId))};`;
+): string => {
+  // `groupId` передаём и в прямые ссылки: он нужен для резервных `icon_id`
+  // (`club<group_id>`), иначе мобильный вариант остался бы без картинок.
+  const plain = buildCommunityWidget(appId, type, iconIds, groupId, 'plain');
+
+  if (!groupId) {
+    return `return ${JSON.stringify(plain)};`;
+  }
+
+  const community = buildCommunityWidget(
+    appId,
+    type,
+    iconIds,
+    groupId,
+    'community',
+  );
+
+  return `return (Args.platform == "web" ? ${JSON.stringify(community)} : ${JSON.stringify(plain)});`;
+};
 
 /** id всех разделов меню — чтобы отличить раздел от служебных параметров. */
 const KNOWN_SECTION_IDS = new Set(MENU_ITEMS.map((item) => item.id));

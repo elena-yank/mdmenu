@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "start": "node server/index.mjs",
     "server": "node server/index.mjs",
-    "widget:icons": "node scripts/upload-widget-icons.mjs"
+    "widget:icons": "node scripts/upload-widget-icons.mjs",
+    "widget:update": "node scripts/update-widget.mjs"
   },
   "dependencies": {
     "@vkontakte/icons": "^2.0.0",
