@@ -70,6 +70,13 @@ const BACKUP_LIMIT = Number(process.env.BACKUP_LIMIT || 20);
 const MAX_BODY_BYTES = Number(process.env.MAX_BODY_BYTES || 50 * 1024 * 1024);
 /** Максимальный размер одного загружаемого файла. */
 const MAX_UPLOAD_BYTES = Number(process.env.MAX_UPLOAD_BYTES || 20 * 1024 * 1024);
+/**
+ * Максимальный размер картинки плитки, которую проксируем в VK.
+ * Картинка приходит в data URL (base64), поэтому с запасом.
+ */
+const MAX_WIDGET_UPLOAD_BYTES = Number(
+  process.env.MAX_WIDGET_UPLOAD_BYTES || 8 * 1024 * 1024,
+);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 
 // --- Рейтинг сообщества ---
@@ -2274,6 +2281,134 @@ const handleUploadFile = async (req, res, rawId) => {
   createReadStream(target).pipe(res);
 };
 
+/**
+ * Хосты серверов загрузки VK, куда разрешено проксировать файл.
+ *
+ * Загрузка идёт с нашего сервера, а не из браузера: сервер загрузки VK не
+ * отдаёт `Access-Control-Allow-Origin` домену мини-приложения, поэтому
+ * прямой `fetch` из клиента падал с `TypeError: Failed to fetch`.
+ */
+const VK_UPLOAD_HOSTS = [
+  'vk.com',
+  'vk.ru',
+  'userapi.com',
+  'vk-cdn.net',
+  'mycdn.me',
+];
+
+/** Разрешён ли адрес загрузки: только HTTPS и только хосты VK. */
+const isAllowedVkUploadUrl = (raw) => {
+  let url;
+  try {
+    url = new URL(String(raw ?? ''));
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:') {
+    return false;
+  }
+  const host = url.hostname.toLowerCase();
+  return VK_UPLOAD_HOSTS.some(
+    (domain) => host === domain || host.endsWith(`.${domain}`),
+  );
+};
+
+/** Data URL → буфер. `null`, если это не корректный data URL. */
+const decodeDataUrl = (value) => {
+  const match = String(value ?? '').match(/^data:([^;,]+)(;base64)?,([\s\S]*)$/);
+  if (!match) {
+    return null;
+  }
+  const payload = match[3] ?? '';
+  try {
+    return match[2]
+      ? Buffer.from(payload, 'base64')
+      : Buffer.from(decodeURIComponent(payload), 'utf8');
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Проксирует загрузку картинки плитки на сервер загрузки VK.
+ *
+ * Браузер мини-приложения не может сделать это сам (CORS), поэтому клиент
+ * передаёт адрес загрузки и готовую картинку (data URL) сюда, а сервер
+ * выполняет POST от своего имени. Ответ VK возвращаем в base64 — его нужно
+ * передать в `appWidgets.saveGroupImage` (вызывается из клиента через мост).
+ */
+const handleWidgetUploadApi = async (req, res) => {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST, OPTIONS');
+    sendJson(res, 405, { error: 'Метод не поддерживается.' });
+    return;
+  }
+
+  let parsed;
+  try {
+    const raw = await readRequestBody(req, MAX_WIDGET_UPLOAD_BYTES);
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch (error) {
+    if (error?.code === 'TOO_LARGE') {
+      sendJson(res, 413, { error: 'Картинка слишком большая.' });
+      return;
+    }
+    sendJson(res, 400, { error: 'Тело запроса — не JSON.' });
+    return;
+  }
+
+  const uploadUrl = typeof parsed?.uploadUrl === 'string' ? parsed.uploadUrl : '';
+  if (!isAllowedVkUploadUrl(uploadUrl)) {
+    sendJson(res, 400, { error: 'Недопустимый адрес загрузки VK.' });
+    return;
+  }
+
+  const buffer = decodeDataUrl(parsed?.image);
+  if (!buffer || buffer.length === 0) {
+    sendJson(res, 400, { error: 'Пустая картинка.' });
+    return;
+  }
+
+  const name =
+    typeof parsed?.name === 'string' && /^[\w.-]{1,64}$/.test(parsed.name)
+      ? parsed.name
+      : 'icon.png';
+
+  try {
+    const form = new FormData();
+    form.append('file', new Blob([buffer], { type: 'image/png' }), name);
+
+    const uploadResponse = await fetch(uploadUrl, { method: 'POST', body: form });
+    const uploadText = await uploadResponse.text();
+
+    if (!uploadResponse.ok) {
+      console.warn(
+        `[server] VK отверг загрузку картинки (${uploadResponse.status}):`,
+        uploadText.slice(0, 200),
+      );
+      sendJson(res, 502, {
+        error: `Сервер загрузки VK вернул ${uploadResponse.status}.`,
+      });
+      return;
+    }
+
+    try {
+      JSON.parse(uploadText);
+    } catch {
+      sendJson(res, 502, { error: 'Сервер загрузки VK вернул не JSON.' });
+      return;
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      image: Buffer.from(uploadText, 'utf8').toString('base64'),
+    });
+  } catch (error) {
+    console.error('[server] не удалось загрузить картинку в VK:', error);
+    sendJson(res, 502, { error: 'Не удалось загрузить картинку в VK.' });
+  }
+};
+
 const handleApi = async (req, res) => {
   if (req.method === 'GET' || req.method === 'HEAD') {
     const snapshot = await readSnapshot();
@@ -2506,6 +2641,11 @@ const server = createServer(async (req, res) => {
     if (pathname.startsWith(`${BASE_PATH}/api/uploads/`)) {
       const id = pathname.slice(`${BASE_PATH}/api/uploads/`.length);
       await handleUploadFile(req, res, id);
+      return;
+    }
+
+    if (pathname === `${BASE_PATH}/api/widget-upload`) {
+      await handleWidgetUploadApi(req, res);
       return;
     }
 

@@ -575,15 +575,19 @@ export const callVkApiFromClient = async <T>(
   }
 };
 
+/** Прокси загрузки картинок плиток на нашем сервере (обходит CORS сервера VK). */
+const WIDGET_UPLOAD_URL = `${import.meta.env.BASE_URL}api/widget-upload`;
+
 /** Итоговый размер картинки плитки; VK требует загружать в тройном размере. */
 const TILE_IMAGE_WIDTH = 480;
 const TILE_IMAGE_HEIGHT = 720;
 
 /**
- * Приводит картинку к 480×720 (пропорции плитки 160×240) по принципу `cover`.
- * Квадратный исходник иначе не пройдёт проверку размера на сервере VK.
+ * Приводит картинку к 480×720 (пропорции плитки 160×240) по принципу `cover`
+ * и возвращает её как PNG data URL. Квадратный исходник иначе не пройдёт
+ * проверку размера на сервере VK.
  */
-const renderTileImage = async (blob: Blob): Promise<Blob> => {
+const renderTileImageDataUrl = async (blob: Blob): Promise<string> => {
   const bitmap = await createImageBitmap(blob);
   const canvas = document.createElement('canvas');
   canvas.width = TILE_IMAGE_WIDTH;
@@ -610,18 +614,7 @@ const renderTileImage = async (blob: Blob): Promise<Blob> => {
   );
   bitmap.close();
 
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (result) => {
-        if (result) {
-          resolve(result);
-        } else {
-          reject(new Error('Не удалось подготовить картинку плитки'));
-        }
-      },
-      'image/png',
-    );
-  });
+  return canvas.toDataURL('image/png');
 };
 
 /**
@@ -631,8 +624,13 @@ const renderTileImage = async (blob: Blob): Promise<Blob> => {
  * в `code` не работают, нужен идентификатор из коллекции сообщества.
  *
  * Методы VK API вызываются через мост (`callVkApiFromClient`): прямой `fetch`
- * к `api.vk.com` из мини-приложения блокируется CORS, и загрузка картинок
- * падала с `TypeError: Failed to fetch`.
+ * к `api.vk.com` из мини-приложения блокируется CORS.
+ *
+ * Сам файл тоже нельзя отправить напрямую: сервер загрузки VK не отдаёт
+ * `Access-Control-Allow-Origin` домену приложения, поэтому браузер роняет
+ * запрос с `TypeError: Failed to fetch`. Файл передаём нашему серверу
+ * (`WIDGET_UPLOAD_URL`), а он делает POST к VK от своего имени и возвращает
+ * ответ в base64 — его принимает `appWidgets.saveGroupImage`.
  */
 const uploadWidgetIcon = async (
   accessToken: string,
@@ -643,7 +641,7 @@ const uploadWidgetIcon = async (
   if (!imageResponse.ok) {
     throw new Error(`Не удалось прочитать картинку виджета (${imageResponse.status})`);
   }
-  const blob = await renderTileImage(await imageResponse.blob());
+  const image = await renderTileImageDataUrl(await imageResponse.blob());
 
   const { upload_url: uploadUrl } = await callVkApiFromClient<{ upload_url: string }>(
     'appWidgets.getGroupImageUploadServer',
@@ -651,32 +649,34 @@ const uploadWidgetIcon = async (
     accessToken,
   );
 
-  const form = new FormData();
-  form.append('file', blob, name);
-
-  // Заголовок Authorization не передаём: сервер загрузки VK авторизует запрос
-  // токеном внутри самого `upload_url`, а лишний заголовок включает
-  // CORS-preflight и роняет загрузку.
-  const uploadResponse = await fetch(uploadUrl, {
-    method: 'POST',
-    body: form,
-  });
-  const uploadText = await uploadResponse.text();
-
-  if (!uploadResponse.ok) {
-    throw new Error(`Загрузка картинки не удалась: ${uploadText.slice(0, 120)}`);
-  }
-
-  let uploadResult: unknown;
+  // Файл загружает наш сервер: прямой POST к серверу загрузки VK браузер
+  // мини-приложения блокирует CORS (в консоли — `TypeError: Failed to fetch`).
+  let savedImage = '';
   try {
-    uploadResult = JSON.parse(uploadText);
-  } catch {
-    throw new Error('Сервер загрузки VK вернул не JSON');
+    const response = await fetch(WIDGET_UPLOAD_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uploadUrl, image, name }),
+    });
+    const data = (await response.json().catch(() => null)) as
+      | { image?: string; error?: string }
+      | null;
+    if (!response.ok || !data?.image) {
+      throw new Error(
+        data?.error ?? `Сервер загрузки вернул ${response.status}.`,
+      );
+    }
+    savedImage = data.image;
+  } catch (error) {
+    if (error instanceof Error && error.message) {
+      throw error;
+    }
+    throw new Error('Не удалось загрузить картинку виджета.');
   }
 
   const saved = await callVkApiFromClient<{ id: string }>(
     'appWidgets.saveGroupImage',
-    { image: btoa(JSON.stringify(uploadResult)) },
+    { image: savedImage },
     accessToken,
   );
 
