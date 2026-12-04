@@ -357,6 +357,34 @@ export const buildWidgetCode = (
 const KNOWN_SECTION_IDS = new Set(MENU_ITEMS.map((item) => item.id));
 
 /**
+ * Синонимы id разделов.
+ *
+ * Нужны по двум причинам:
+ *  - уже установленный в сообществе виджет и старые адреса ссылаются на
+ *    прежние id (`distribution`, `stick`, `pridira`) — приводим их к новым,
+ *    чтобы плитки продолжали открывать свои окна;
+ *  - администратор может написать название раздела по-английски
+ *    (`#information/...`, `#books/...`) вместо внутреннего id.
+ */
+const SECTION_ALIASES: Record<string, string> = {
+  // Прежние id (до переименования).
+  distribution: 'books',
+  stick: 'locations',
+  pridira: 'characters',
+  // Понятные названия для ссылок внутри приложения.
+  information: 'info',
+  textbooks: 'books',
+  textbook: 'books',
+  location: 'locations',
+  news: 'administration',
+  character: 'characters',
+};
+
+/** Приводит синоним раздела к его настоящему id (иначе возвращает как есть). */
+const resolveSectionAlias = (id: string): string =>
+  SECTION_ALIASES[id.trim().toLowerCase()] ?? id;
+
+/**
  * Параметры запуска из адреса страницы.
  *
  * На десктопе VK кладёт их в query-строку (`?...`), а в мобильных клиентах —
@@ -415,7 +443,7 @@ export const normalizeSectionId = (raw: string | null | undefined): string | nul
   }
 
   const segment = value.split(/[&?/#]/)[0];
-  return segment || null;
+  return segment ? resolveSectionAlias(segment) : null;
 };
 
 /**
@@ -543,10 +571,11 @@ export const parseSectionTarget = (
 
   // Делим по `?` и `#`, но НЕ по `/`: после слэша идёт якорь блока.
   const segment = value.split(/[&?#]/)[0];
-  const [section, ...rest] = segment.split('/');
-  if (!section) {
+  const [rawSection, ...rest] = segment.split('/');
+  if (!rawSection) {
     return null;
   }
+  const section = resolveSectionAlias(rawSection);
   const anchor = rest.join('/').trim();
   return anchor ? { section, anchor } : { section };
 };
