@@ -2793,31 +2793,16 @@ a.modal-contact__value:hover {
     font-size: calc(14px * var(--schoolmenu-font-scale));
   }
 
-  /* Рейтинг на странице «Информация». */
-  .rating__table {
-    font-size: calc(14px * var(--schoolmenu-font-scale));
-  }
-
-  .rating__title {
-    font-size: calc(18px * var(--schoolmenu-font-scale));
-  }
-
-  .rating__subtitle {
-    font-size: calc(13px * var(--schoolmenu-font-scale));
-  }
-}
-
-/* Узкие экраны: рейтинг ужат сильнее — сохраняем пропорцию. */
-@media (max-width: 560px) {
-  .rating__table {
-    font-size: calc(11.5px * var(--schoolmenu-font-scale));
-  }
-
-  .rating__table th {
-    font-size: calc(10px * var(--schoolmenu-font-scale));
-  }
-
-  .rating__avatar--empty {
-    font-size: calc(11px * var(--schoolmenu-font-scale));
+  /*
+   * Рейтинг на странице «Информация» оставляем прежнего размера: уменьшение
+   * шрифта к нему не применяем. Возвращаем исходные токены на блоке рейтинга,
+   * чтобы унаследованный текст (например, «Рейтинг пока не рассчитан») не
+   * ужимался вместе с содержимым окна.
+   */
+  .rating {
+    --vkui--font_text--font_size--regular: 16px;
+    --vkui--font_text--line_height--regular: 20px;
+    --vkui--font_paragraph--font_size--regular: 15px;
+    --vkui--font_paragraph--line_height--regular: 20px;
   }
 }

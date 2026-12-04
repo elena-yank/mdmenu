@@ -317,7 +317,51 @@ const moveSectionInto = (
   return insertSectionInto(nodes, targetId, removed);
 };
 
-/** Общее состояние редактора разделов: раскрытие и перетаскивание. */
+/** Значение пункта «на верхний уровень» в списке выбора родителя. */
+const ROOT_PARENT_VALUE = '__root__';
+
+/**
+ * Вынимает раздел из дерева и возвращает его на верхний уровень — обратное
+ * к `moveSectionInto` действие.
+ */
+const moveSectionToRoot = (items: SectionNode[], id: string): SectionNode[] => {
+  if (items.some((node) => node.id === id)) {
+    return items;
+  }
+  const { nodes, removed } = removeSection(items, id);
+  if (!removed) {
+    return items;
+  }
+  return [...nodes, removed];
+};
+
+/**
+ * Собирает все разделы дерева с подписями-путями («Раздел / Подраздел»).
+ * Нужен для выбора родителя при превращении раздела в подраздел.
+ */
+const collectSectionOptions = (
+  nodes: SectionNode[],
+  path: string[] = [],
+  acc: { id: string; label: string }[] = [],
+): { id: string; label: string }[] => {
+  for (const node of nodes) {
+    const title = node.title || 'Без названия';
+    acc.push({ id: node.id, label: [...path, title].join(' / ') });
+    const nested: SectionNode[] = [];
+    if (node.children) {
+      nested.push(...node.children);
+    }
+    for (const item of node.content ?? []) {
+      if (item.type === 'section') {
+        nested.push(item.section);
+      }
+    }
+    collectSectionOptions(nested, [...path, title], acc);
+  }
+  return acc;
+};
+
+/** Общее состояние редактора разделов: раскрытие, перетаскивание, вложение. */
 interface SectionsUi {
   expanded: Set<string>;
   toggleExpanded: (id: string) => void;
@@ -326,6 +370,12 @@ interface SectionsUi {
   endDrag: () => void;
   canDropInto: (targetId: string) => boolean;
   dropInto: (targetId: string) => void;
+  /** Разделы, в которые можно вложить указанный раздел. */
+  parentOptions: (childId: string) => { id: string; label: string }[];
+  /** Превращает раздел в подраздел выбранного раздела. */
+  moveInto: (childId: string, parentId: string) => void;
+  /** Возвращает раздел на верхний уровень. */
+  moveToRoot: (childId: string) => void;
 }
 
 const SectionsUiContext = createContext<SectionsUi | null>(null);
@@ -974,6 +1024,7 @@ const SectionNodeEditor = ({
   const ui = useSectionsUi();
   const isExpanded = ui ? ui.expanded.has(node.id) : false;
   const canDrop = ui ? ui.canDropInto(node.id) : false;
+  const moveOptions = ui ? ui.parentOptions(node.id) : [];
   const [dragOver, setDragOver] = useState(false);
 
   const update = (patch: Partial<SectionNode>) => onChange({ ...node, ...patch });
@@ -1192,6 +1243,43 @@ const SectionNodeEditor = ({
             placeholder="Якорь ссылки (латиницей, например news-january)"
           />
 
+          {moveOptions.length > 0 || depth > 0 ? (
+            <div className="admin-field">
+              <span className="admin-field__label">Сделать подразделом</span>
+              <select
+                className="admin-select"
+                value=""
+                title="Превратить этот раздел в подраздел другого раздела"
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (!value || !ui) {
+                    return;
+                  }
+                  if (value === ROOT_PARENT_VALUE) {
+                    ui.moveToRoot(node.id);
+                  } else {
+                    ui.moveInto(node.id, value);
+                  }
+                }}
+              >
+                <option value="">Выберите раздел-родитель…</option>
+                {moveOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+                {depth > 0 ? (
+                  <option value={ROOT_PARENT_VALUE}>
+                    — Выйти на верхний уровень —
+                  </option>
+                ) : null}
+              </select>
+              <span className="admin-field__hint">
+                Раздел станет подразделом выбранного и будет показан внутри него.
+              </span>
+            </div>
+          ) : null}
+
           <div className="admin-rows">
             <div className="admin-rows__head">
               <span className="admin-rows__title">
@@ -1286,6 +1374,27 @@ export const SectionsEditor = ({
     setDragId(null);
   };
 
+  /** Разделы, в которые можно вложить указанный раздел. */
+  const parentOptions = (childId: string) => {
+    const child = findSection(items, childId);
+    return collectSectionOptions(items).filter(
+      (option) =>
+        option.id !== childId && (!child || !containsSection(child, option.id)),
+    );
+  };
+
+  /** Делает раздел подразделом выбранного раздела. */
+  const moveInto = (childId: string, parentId: string) => {
+    onChange(moveSectionInto(items, childId, parentId));
+    setExpanded((current) => new Set(current).add(parentId).add(childId));
+  };
+
+  /** Возвращает подраздел на верхний уровень. */
+  const moveToRoot = (childId: string) => {
+    onChange(moveSectionToRoot(items, childId));
+    setExpanded((current) => new Set(current).add(childId));
+  };
+
   const ui: SectionsUi = {
     expanded,
     toggleExpanded,
@@ -1294,6 +1403,9 @@ export const SectionsEditor = ({
     endDrag: () => setDragId(null),
     canDropInto,
     dropInto,
+    parentOptions,
+    moveInto,
+    moveToRoot,
   };
 
   const addSection = () => {
@@ -1307,8 +1419,8 @@ export const SectionsEditor = ({
       <div className="admin-sections">
         <div className="admin-sections__bar">
           <span className="admin-hint">
-            Сверните лишние разделы и разверните нужный. Перетащите раздел за ⠿
-            на другой раздел, чтобы сделать его подразделом.
+            Разверните нужный раздел и выберите «Сделать подразделом» — или
+            перетащите раздел за ⠿ на другой раздел, чтобы вложить его.
           </span>
           <div className="admin-sections__bar-buttons">
             <button

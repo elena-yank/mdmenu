@@ -1,0 +1,64 @@
+{
+  "content": {
+    "info": {
+      "modalTitle": "Информация",
+      "closeLabel": "↩ ВЕРНУТЬСЯ В МЕНЮ",
+      "blocks": [
+        {
+          "type": "text",
+          "value": "привет мир"
+        }
+      ]
+    },
+    "distribution": {
+      "modalTitle": "Учебники",
+      "closeLabel": "↩ ВЕРНУТЬСЯ В МЕНЮ",
+      "blocks": [
+        {
+          "type": "text",
+          "value": "привет мир"
+        }
+      ]
+    },
+    "stick": {
+      "modalTitle": "Локации",
+      "closeLabel": "↩ ВЕРНУТЬСЯ В МЕНЮ",
+      "blocks": [
+        {
+          "type": "text",
+          "value": "привет мир"
+        }
+      ]
+    },
+    "administration": {
+      "modalTitle": "Новости",
+      "closeLabel": "↩ ВЕРНУТЬСЯ В МЕНЮ",
+      "blocks": [
+        {
+          "type": "text",
+          "value": "привет мир"
+        }
+      ]
+    },
+    "pridira": {
+      "modalTitle": "Персонажи",
+      "closeLabel": "↩ ВЕРНУТЬСЯ В МЕНЮ",
+      "blocks": [
+        {
+          "type": "text",
+          "value": "привет мир"
+        }
+      ]
+    }
+  },
+  "links": {
+    "distribution": {
+      "url": ""
+    },
+    "stick": {
+      "url": ""
+    }
+  },
+  "rating": null,
+  "updatedAt": "2026-12-04T14:03:48.731Z"
+}

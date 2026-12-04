@@ -478,8 +478,7 @@ export type CommunityWidgetUpdateResult =
   | { ok: true; groupId: number; message?: string }
   | { ok: false; reason: 'not-in-vk' | 'no-group' | 'denied' | 'error'; message: string };
 
-/** Адрес и версия VK API для методов, которые вызываются из клиента. */
-const VK_API_URL = 'https://api.vk.com/method';
+/** Версия VK API для методов, которые вызываются из клиента. */
 const VK_API_VERSION = '5.199';
 
 /**
@@ -576,37 +575,6 @@ export const callVkApiFromClient = async <T>(
   }
 };
 
-/**
- * Вызов метода VK API ключом сообщества напрямую (`fetch`).
- *
- * Оставлен для окружений, где CORS не мешает (например, локальная отладка).
- * В мини-приложении внутри ВК для методов с ключом сообщества используйте
- * `callVkApiFromClient`.
- */
-const callVkApi = async <T>(
-  method: string,
-  params: Record<string, string>,
-  accessToken: string,
-): Promise<T> => {
-  const body = new URLSearchParams({
-    ...params,
-    access_token: accessToken,
-    v: VK_API_VERSION,
-  });
-
-  const response = await fetch(`${VK_API_URL}/${method}`, { method: 'POST', body });
-  const payload = (await response.json()) as {
-    response?: T;
-    error?: { error_msg?: string; error_code?: number };
-  };
-
-  if (payload.error) {
-    throw new Error(payload.error.error_msg ?? `${method}: ошибка VK API`);
-  }
-
-  return payload.response as T;
-};
-
 /** Итоговый размер картинки плитки; VK требует загружать в тройном размере. */
 const TILE_IMAGE_WIDTH = 480;
 const TILE_IMAGE_HEIGHT = 720;
@@ -661,6 +629,10 @@ const renderTileImage = async (blob: Blob): Promise<Blob> => {
  *
  * Виджет принимает изображение только так: URL, data-URI и локальный файл
  * в `code` не работают, нужен идентификатор из коллекции сообщества.
+ *
+ * Методы VK API вызываются через мост (`callVkApiFromClient`): прямой `fetch`
+ * к `api.vk.com` из мини-приложения блокируется CORS, и загрузка картинок
+ * падала с `TypeError: Failed to fetch`.
  */
 const uploadWidgetIcon = async (
   accessToken: string,
@@ -673,7 +645,7 @@ const uploadWidgetIcon = async (
   }
   const blob = await renderTileImage(await imageResponse.blob());
 
-  const { upload_url: uploadUrl } = await callVkApi<{ upload_url: string }>(
+  const { upload_url: uploadUrl } = await callVkApiFromClient<{ upload_url: string }>(
     'appWidgets.getGroupImageUploadServer',
     { image_type: '160x240' },
     accessToken,
@@ -682,9 +654,11 @@ const uploadWidgetIcon = async (
   const form = new FormData();
   form.append('file', blob, name);
 
+  // Заголовок Authorization не передаём: сервер загрузки VK авторизует запрос
+  // токеном внутри самого `upload_url`, а лишний заголовок включает
+  // CORS-preflight и роняет загрузку.
   const uploadResponse = await fetch(uploadUrl, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${accessToken}` },
     body: form,
   });
   const uploadText = await uploadResponse.text();
@@ -700,7 +674,7 @@ const uploadWidgetIcon = async (
     throw new Error('Сервер загрузки VK вернул не JSON');
   }
 
-  const saved = await callVkApi<{ id: string }>(
+  const saved = await callVkApiFromClient<{ id: string }>(
     'appWidgets.saveGroupImage',
     { image: btoa(JSON.stringify(uploadResult)) },
     accessToken,
@@ -863,7 +837,7 @@ export const updateCommunityWidget = async (
         : {
             message:
               `Виджет обновлён, но картинки загрузить не удалось (${icons.message}). ` +
-              'Показано фото сообщества — для картинок запустите npm run widget:icons.',
+              'Показано фото сообщества.',
           }),
     };
   } catch (error) {
@@ -1040,7 +1014,7 @@ export const installCommunityWidget = async (
           ? {
               message:
                 `Виджет установлен, но картинки загрузить не удалось (${iconWarning}). ` +
-                'Показано фото сообщества — для картинок запустите npm run widget:icons.',
+                'Показано фото сообщества.',
             }
           : {}),
       };
