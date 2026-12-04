@@ -10,7 +10,7 @@
         }
       ]
     },
-    "distribution": {
+    "books": {
       "modalTitle": "Учебники",
       "closeLabel": "↩ ВЕРНУТЬСЯ В МЕНЮ",
       "blocks": [
@@ -20,7 +20,7 @@
         }
       ]
     },
-    "stick": {
+    "locations": {
       "modalTitle": "Локации",
       "closeLabel": "↩ ВЕРНУТЬСЯ В МЕНЮ",
       "blocks": [
@@ -40,7 +40,7 @@
         }
       ]
     },
-    "pridira": {
+    "characters": {
       "modalTitle": "Персонажи",
       "closeLabel": "↩ ВЕРНУТЬСЯ В МЕНЮ",
       "blocks": [
@@ -52,10 +52,10 @@
     }
   },
   "links": {
-    "distribution": {
+    "books": {
       "url": ""
     },
-    "stick": {
+    "locations": {
       "url": ""
     }
   },

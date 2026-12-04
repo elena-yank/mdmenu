@@ -288,7 +288,7 @@ export const MENU_ITEMS: MenuItem[] = [
   },
   {
     kind: 'modal',
-    id: 'distribution',
+    id: 'books',
     title: 'Учебники',
     image: hatImage,
     widgetImage: hatWidgetImage,
@@ -299,7 +299,7 @@ export const MENU_ITEMS: MenuItem[] = [
   },
   {
     kind: 'modal',
-    id: 'stick',
+    id: 'locations',
     title: 'Локации',
     image: wandImage,
     widgetImage: wandWidgetImage,
@@ -321,7 +321,7 @@ export const MENU_ITEMS: MenuItem[] = [
   },
   {
     kind: 'modal',
-    id: 'pridira',
+    id: 'characters',
     title: 'Персонажи',
     image: quibblerImage,
     widgetImage: quibblerWidgetImage,

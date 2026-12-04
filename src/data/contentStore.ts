@@ -14,10 +14,10 @@ import type {
  */
 export type EditableModalId =
   | 'info'
-  | 'distribution'
-  | 'stick'
+  | 'books'
+  | 'locations'
   | 'administration'
-  | 'pridira';
+  | 'characters';
 
 /** Содержимое одного модального окна. */
 export interface ModalContent {
@@ -30,18 +30,18 @@ export type ContentMap = Record<EditableModalId, ModalContent>;
 
 export const EDITABLE_MODAL_IDS: EditableModalId[] = [
   'info',
-  'distribution',
-  'stick',
+  'books',
+  'locations',
   'administration',
-  'pridira',
+  'characters',
 ];
 
 export const MODAL_LABELS: Record<EditableModalId, string> = {
   info: 'Информация',
-  distribution: 'Учебники',
-  stick: 'Локации',
+  books: 'Учебники',
+  locations: 'Локации',
   administration: 'Новости',
-  pridira: 'Персонажи',
+  characters: 'Персонажи',
 };
 
 /**
@@ -50,10 +50,20 @@ export const MODAL_LABELS: Record<EditableModalId, string> = {
  * администратором названия не затрагивались.
  */
 const MODAL_TITLE_RENAMES: Partial<Record<EditableModalId, Record<string, string>>> = {
-  distribution: { Распределение: 'Учебники' },
-  stick: { 'Получить палочку': 'Локации' },
+  books: { Распределение: 'Учебники' },
+  locations: { 'Получить палочку': 'Локации' },
   administration: { Администрация: 'Новости' },
-  pridira: { Придира: 'Персонажи' },
+  characters: { Придира: 'Персонажи' },
+};
+
+/**
+ * Прежние id страниц → новые. Нужны, чтобы уже сохранённое содержимое
+ * (в localStorage и на сервере) не потерялось после переименования id.
+ */
+const LEGACY_MODAL_IDS: Partial<Record<EditableModalId, string>> = {
+  books: 'distribution',
+  locations: 'stick',
+  characters: 'pridira',
 };
 
 /** Ключ в localStorage, под которым лежат правки. */
@@ -211,7 +221,8 @@ export const normalizeContent = (raw: unknown): ContentMap => {
   const result = {} as ContentMap;
 
   for (const id of EDITABLE_MODAL_IDS) {
-    const value = source[id];
+    const legacyId = LEGACY_MODAL_IDS[id];
+    const value = source[id] ?? (legacyId ? source[legacyId] : undefined);
     if (value && typeof value === 'object') {
       const entry = value as Partial<ModalContent>;
       result[id] = {

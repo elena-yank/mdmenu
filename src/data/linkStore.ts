@@ -3,13 +3,19 @@ import { MENU_ITEMS } from './menu';
 import type { MenuItem } from './menu';
 
 /** Плитки, у которых можно менять ссылку из редактора. */
-export type EditableTileId = 'distribution' | 'stick';
+export type EditableTileId = 'books' | 'locations';
 
-export const EDITABLE_TILE_IDS: EditableTileId[] = ['distribution', 'stick'];
+export const EDITABLE_TILE_IDS: EditableTileId[] = ['books', 'locations'];
 
 export const TILE_LABELS: Record<EditableTileId, string> = {
-  distribution: 'Учебники',
-  stick: 'Локации',
+  books: 'Учебники',
+  locations: 'Локации',
+};
+
+/** Прежние id плиток → новые: сохранённые ссылки не теряются. */
+const LEGACY_TILE_IDS: Partial<Record<EditableTileId, string>> = {
+  books: 'distribution',
+  locations: 'stick',
 };
 
 export interface TileLink {
@@ -68,7 +74,8 @@ export const normalizeLinks = (raw: unknown): TileLinksMap => {
   const result = {} as TileLinksMap;
 
   for (const id of EDITABLE_TILE_IDS) {
-    const value = source[id];
+    const legacyId = LEGACY_TILE_IDS[id];
+    const value = source[id] ?? (legacyId ? source[legacyId] : undefined);
     if (value && typeof value === 'object') {
       const entry = value as Partial<TileLink>;
       const base = defaults[id];

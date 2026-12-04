@@ -57,10 +57,10 @@ const SCALE = 3;
  */
 const ICONS = [
   { id: 'info', file: 'info1.png', accent: '#10151B', fit: 'cover' },
-  { id: 'distribution', file: 'hat1.png', accent: '#20232B', fit: 'cover' },
-  { id: 'stick', file: 'wand1.png', accent: '#1D1C1B', fit: 'cover' },
+  { id: 'books', file: 'hat1.png', accent: '#20232B', fit: 'cover' },
+  { id: 'locations', file: 'wand1.png', accent: '#1D1C1B', fit: 'cover' },
   { id: 'administration', file: 'admin1.png', accent: '#242237', fit: 'cover' },
-  { id: 'pridira', file: 'quibbler1.png', accent: '#571A19', fit: 'cover' },
+  { id: 'characters', file: 'quibbler1.png', accent: '#571A19', fit: 'cover' },
 ];
 
 const token = process.env.VK_GROUP_TOKEN?.trim();
