@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type {
   InlineNode,
   ModalBlock,
+  SectionNode,
   StaffCard,
 } from '../data/menu';
 import {
@@ -12,7 +13,12 @@ import {
   TextInput,
 } from './AdminFields';
 import { AttachmentsEditor, createAttachment } from './AttachmentsEditor';
-import { SectionsEditor, createSectionNode } from './SectionsEditor';
+import {
+  SectionsEditor,
+  createSectionNode,
+  findSection,
+  insertSectionInto,
+} from './SectionsEditor';
 import { RichTextEditor } from './RichTextEditor';
 
 export const BLOCK_LABELS: Record<ModalBlock['type'], string> = {
@@ -651,6 +657,44 @@ const BlockFields = ({
   }
 };
 
+/**
+ * Собирает все разделы и подразделы всех блоков «Разделы» с подписями вида
+ * «Блок 2: Новости / Январь». Нужно, чтобы целиком перенести один блок
+ * разделов внутрь раздела другого блока.
+ */
+const collectBlockSectionOptions = (
+  blocks: ModalBlock[],
+): { blockIndex: number; sectionId: string; label: string }[] => {
+  const options: { blockIndex: number; sectionId: string; label: string }[] = [];
+  blocks.forEach((block, blockIndex) => {
+    if (block.type !== 'sections') {
+      return;
+    }
+    const walk = (nodes: SectionNode[], path: string[]) => {
+      for (const node of nodes) {
+        const title = node.title || 'Без названия';
+        options.push({
+          blockIndex,
+          sectionId: node.id,
+          label: `Блок ${blockIndex + 1}: ${[...path, title].join(' / ')}`,
+        });
+        const nested: SectionNode[] = [];
+        if (node.children) {
+          nested.push(...node.children);
+        }
+        for (const item of node.content ?? []) {
+          if (item.type === 'section') {
+            nested.push(item.section);
+          }
+        }
+        walk(nested, [...path, title]);
+      }
+    };
+    walk(block.items, []);
+  });
+  return options;
+};
+
 /** Редактор списка блоков одного модального окна. */
 export const BlockEditor = ({
   blocks,
@@ -738,6 +782,68 @@ export const BlockEditor = ({
     setExpanded((current) => new Set(current).add(blocks.length));
   };
 
+  /** Все разделы во всех блоках — для переноса блока в раздел другого блока. */
+  const sectionOptions = collectBlockSectionOptions(blocks);
+
+  /**
+   * Переносит весь блок разделов `sourceIndex` внутрь раздела с id
+   * `targetSectionId` другого блока: разделы источника становятся
+   * подразделами выбранного раздела, а сам блок исчезает из списка.
+   */
+  const nestBlockInto = (sourceIndex: number, targetSectionId: string) => {
+    const source = blocks[sourceIndex];
+    if (source.type !== 'sections' || source.items.length === 0) {
+      return;
+    }
+
+    // Ищем блок, которому принадлежит выбранный раздел-родитель.
+    let targetIndex = -1;
+    for (let i = 0; i < blocks.length; i += 1) {
+      const candidate = blocks[i];
+      if (
+        i !== sourceIndex &&
+        candidate.type === 'sections' &&
+        findSection(candidate.items, targetSectionId)
+      ) {
+        targetIndex = i;
+        break;
+      }
+    }
+    if (targetIndex === -1) {
+      return;
+    }
+
+    const target = blocks[targetIndex];
+    if (target.type !== 'sections') {
+      return;
+    }
+
+    // Каждый раздел переносимого блока вкладываем в выбранный раздел.
+    let items = target.items;
+    for (const node of source.items) {
+      items = insertSectionInto(items, targetSectionId, node);
+    }
+
+    onChange(
+      blocks
+        .map((entry, i) => (i === targetIndex ? { ...target, items } : entry))
+        .filter((_, i) => i !== sourceIndex),
+    );
+
+    // Раскрытие следует за блоками после удаления источника.
+    setExpanded((current) => {
+      const set = new Set<number>();
+      current.forEach((i) => {
+        if (i === sourceIndex) {
+          return;
+        }
+        set.add(i > sourceIndex ? i - 1 : i);
+      });
+      set.add(targetIndex > sourceIndex ? targetIndex - 1 : targetIndex);
+      return set;
+    });
+  };
+
   return (
     <div className="admin-blocks">
       <div className="admin-blocks__bar">
@@ -765,6 +871,10 @@ export const BlockEditor = ({
 
       {blocks.map((block, index) => {
         const isExpanded = expanded.has(index);
+        // Разделы всех остальных блоков — возможные родители для этого блока.
+        const nestOptions = sectionOptions.filter(
+          (option) => option.blockIndex !== index,
+        );
         return (
           <div key={index} className="admin-block">
             <div className="admin-block__head">
@@ -821,6 +931,35 @@ export const BlockEditor = ({
             </div>
             {isExpanded ? (
               <div className="admin-block__body">
+                {block.type === 'sections' && nestOptions.length > 0 ? (
+                  <div className="admin-field">
+                    <span className="admin-field__label">
+                      Сделать этот блок подразделом другого
+                    </span>
+                    <select
+                      className="admin-select"
+                      value=""
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (value) {
+                          nestBlockInto(index, value);
+                        }
+                      }}
+                    >
+                      <option value="">Выберите раздел другого блока…</option>
+                      {nestOptions.map((option) => (
+                        <option key={option.sectionId} value={option.sectionId}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="admin-field__hint">
+                      Все разделы этого блока переедут внутрь выбранного раздела
+                      другого блока как подразделы, а сам блок исчезнет из
+                      списка.
+                    </span>
+                  </div>
+                ) : null}
                 <BlockFields
                   block={block}
                   onChange={(next) =>

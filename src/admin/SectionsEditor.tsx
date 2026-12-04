@@ -173,7 +173,10 @@ const sectionContentItems = (node: SectionNode): SectionContent[] => {
 };
 
 /** Находит раздел по id в дереве, учитывая и `content`, и устаревшие `children`. */
-const findSection = (nodes: SectionNode[], id: string): SectionNode | null => {
+export const findSection = (
+  nodes: SectionNode[],
+  id: string,
+): SectionNode | null => {
   for (const node of nodes) {
     if (node.id === id) {
       return node;
@@ -250,7 +253,7 @@ const removeSection = (
 };
 
 /** Вкладывает раздел `nodeToInsert` внутрь раздела с id `targetId`. */
-const insertSectionInto = (
+export const insertSectionInto = (
   nodes: SectionNode[],
   targetId: string,
   nodeToInsert: SectionNode,
