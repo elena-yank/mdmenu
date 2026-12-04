@@ -397,9 +397,10 @@ export const App = () => {
     /**
      * Возвращает окно, соответствующее последнему выбору в виджете.
      *
-     * Приоритет: событие VK с новым фрагментом → адрес страницы → параметры
-     * запуска. Параметры запуска идут последними, потому что VK может отдавать
-     * их от первого запуска WebView, и раньше они перекрывали актуальный выбор.
+     * Если при возврате ВК передал другой раздел (свежий фрагмент или новые
+     * параметры запуска), это новый выбор пользователя — открываем именно его
+     * и снимаем «закрыто пользователем». Иначе восстанавливаем прежнее
+     * состояние по приоритету: фрагмент → адрес страницы → параметры запуска.
      */
     const handleRestore = () => {
       if (!isMobileClient()) {
@@ -415,13 +416,34 @@ export const App = () => {
 
       const previous = sectionBeforeHide ?? readLastSection();
 
-      if (fragmentSection) {
-        showSection(fragmentSection);
-        applyLaunchSection(false, previous);
-      } else {
+      void getSectionFromVk().then((raw) => {
+        const launch = normalizeSectionId(raw);
+        const knownLaunch = isKnownSection(launch) ? launch : null;
+        const fresh = fragmentSection ?? knownLaunch;
+
+        // Новый раздел, выбранный в виджете: открываем его, даже если до
+        // сворачивания было открыто (или закрыто) другое окно. Без этого
+        // состояние «залипало» на прошлой странице или показывалось пустое
+        // меню после закрытия окна.
+        if (fresh && fresh !== previous && fresh !== closedSection) {
+          closedSection = null;
+          closedByUser = false;
+          appliedLaunchSection = fresh;
+          fragmentSection = fresh;
+          fragmentSeen = true;
+          showSection(fresh);
+          return;
+        }
+
+        if (fragmentSection) {
+          showSection(fragmentSection);
+          applyLaunchSection(false, previous);
+          return;
+        }
+
         const location = applyLocationSection(true);
         applyLaunchSection(!location, previous);
-      }
+      });
 
       // VK может обновить параметры запуска уже после восстановления.
       [300, 1000].forEach((delay) =>
