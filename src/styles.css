@@ -1029,6 +1029,27 @@ a.modal-contact__value:hover {
   cursor: pointer;
 }
 
+/* Плавающая кнопка возврата наверх страницы. */
+.admin__to-top {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 50;
+  padding: 10px 16px;
+  border: 1px solid #2f6fed;
+  border-radius: 999px;
+  background: #2f6fed;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.admin__to-top:hover {
+  background: #3d7bf0;
+}
+
 .admin__layout {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
@@ -1550,6 +1571,52 @@ a.modal-contact__value:hover {
   padding: 12px;
 }
 
+.admin-block__head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Панель «Развернуть всё / Свернуть всё» над списком блоков. */
+.admin-blocks__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px dashed #33404f;
+  border-radius: 10px;
+}
+
+.admin-blocks__bar-buttons,
+.admin-sections__bar-buttons {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Кнопка-треугольник для сворачивания блока или раздела. */
+.admin-collapse-toggle {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #33404f;
+  border-radius: 7px;
+  background: #16202c;
+  color: #cfe0ff;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.admin-collapse-toggle:hover {
+  border-color: #2f6fed;
+  color: #fff;
+}
+
 .admin-line {
   display: flex;
   align-items: center;
@@ -1794,6 +1861,55 @@ a.modal-contact__value:hover {
   gap: 10px;
   padding-left: 12px;
   border-left: 1px dashed #33404f;
+}
+
+/* Панель управления разделами: подсказка и кнопки сворачивания. */
+.admin-sections__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px dashed #33404f;
+  border-radius: 10px;
+}
+
+/* Ручка, за которую раздел перетаскивают в другой раздел. */
+.admin-drag-handle {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border: 1px solid #33404f;
+  border-radius: 7px;
+  background: #16202c;
+  color: #9aa7ba;
+  font-size: 14px;
+  line-height: 1;
+  cursor: grab;
+  user-select: none;
+}
+
+.admin-drag-handle:active {
+  cursor: grabbing;
+}
+
+/* Заголовок свёрнутого раздела, чтобы его было видно в списке. */
+.admin-section-node__summary {
+  flex: 1;
+  min-width: 0;
+  color: #e8ecf3;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Подсветка раздела, внутрь которого сейчас перетаскивают элемент. */
+.admin-section-node--drop-target {
+  border-color: #2f6fed;
+  background: #131c2b;
+  box-shadow: 0 0 0 2px rgba(47, 111, 237, 0.45);
 }
 
 .admin-rows {
@@ -2448,4 +2564,260 @@ a.modal-contact__value:hover {
 
 .admin-rating-table__link:hover {
   text-decoration: underline;
+}
+
+/* ================================================================
+ * Страницы-разделы: уменьшаем шрифт в 1.5 раза
+ * ================================================================
+ *
+ * На телефонах и узких экранах (клиент ВК, ширина ≤ 767px) текст внутри
+ * окон-разделов (модальных окон) показывается в 1.5 раза мельче, чем на
+ * десктопе. Главный экран с плитками меню не затрагивается.
+ *
+ * Текст компонентов VKUI задаётся CSS-переменными (токенами). Переопределяем
+ * их на обёртке модального окна .vkuiModalRoot: тогда ужимается только
+ * содержимое окон (заголовок окна, кнопки, абзацы), а панель с плитками
+ * остаётся прежней.
+ *
+ * Коэффициент 1 / 1.5 хранится в --schoolmenu-font-scale, чтобы масштаб
+ * можно было поменять в одном месте.
+ */
+
+/* Коэффициент уменьшения шрифта в мобильной версии: 1 / 1.5 ≈ 0.667. */
+:root {
+  --schoolmenu-font-scale: calc(1 / 1.5);
+}
+
+@media (max-width: 767px) {
+  /* ---------- Текст компонентов VKUI (токены) ---------- */
+
+  .vkuiModalRoot {
+    /* Крупные заголовки */
+    --vkui--font_display_title1--font_size--regular: calc(
+      23px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_display_title1--line_height--regular: calc(
+      28px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_display_title2--font_size--regular: calc(
+      21px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_display_title2--line_height--regular: calc(
+      26px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_display_title3--font_size--regular: calc(
+      19px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_display_title3--line_height--regular: calc(
+      24px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_display_title4--font_size--regular: calc(
+      17px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_display_title4--line_height--regular: calc(
+      22px * var(--schoolmenu-font-scale)
+    );
+
+    /* Заголовки */
+    --vkui--font_title1--font_size--regular: calc(
+      24px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_title1--line_height--regular: calc(
+      28px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_title2--font_size--regular: calc(
+      20px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_title2--line_height--regular: calc(
+      24px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_title3--font_size--regular: calc(
+      17px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_title3--line_height--regular: calc(
+      22px * var(--schoolmenu-font-scale)
+    );
+
+    /* Подзаголовки и кнопки */
+    --vkui--font_headline1--font_size--regular: calc(
+      16px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_headline1--line_height--regular: calc(
+      20px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_headline1--font_size--compact: calc(
+      15px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_headline1--line_height--compact: calc(
+      20px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_headline2--font_size--regular: calc(
+      15px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_headline2--line_height--regular: calc(
+      20px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_headline2--font_size--compact: calc(
+      14px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_headline2--line_height--compact: calc(
+      20px * var(--schoolmenu-font-scale)
+    );
+
+    /* Основной текст */
+    --vkui--font_text--font_size--regular: calc(
+      16px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_text--line_height--regular: calc(
+      20px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_text--font_size--compact: calc(
+      15px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_paragraph--font_size--regular: calc(
+      15px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_paragraph--line_height--regular: calc(
+      20px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_subhead--font_size--regular: calc(
+      14px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_subhead--line_height--regular: calc(
+      18px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_subhead--font_size--compact: calc(
+      13px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_subhead--line_height--compact: calc(
+      16px * var(--schoolmenu-font-scale)
+    );
+
+    /* Мелкий текст и подписи */
+    --vkui--font_footnote--font_size--regular: calc(
+      13px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_footnote--line_height--regular: calc(
+      16px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_footnote_caps--font_size--regular: calc(
+      13px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_footnote_caps--line_height--regular: calc(
+      16px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_caption1--font_size--regular: calc(
+      12px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_caption1--line_height--regular: calc(
+      14px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_caption1_caps--font_size--regular: calc(
+      12px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_caption1_caps--line_height--regular: calc(
+      14px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_caption2--font_size--regular: calc(
+      11px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_caption2--line_height--regular: calc(
+      14px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_caption2_caps--font_size--regular: calc(
+      11px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_caption2_caps--line_height--regular: calc(
+      14px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_caption3--font_size--regular: calc(
+      9px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_caption3--line_height--regular: calc(
+      12px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_caption3_caps--font_size--regular: calc(
+      9px * var(--schoolmenu-font-scale)
+    );
+    --vkui--font_caption3_caps--line_height--regular: calc(
+      12px * var(--schoolmenu-font-scale)
+    );
+  }
+
+  /* ---------- Собственный текст окон-разделов ---------- */
+
+  /* Содержимое модальных окон. */
+  .modal-heading {
+    font-size: calc(24px * var(--schoolmenu-font-scale));
+  }
+
+  .modal-html h1 {
+    font-size: calc(26px * var(--schoolmenu-font-scale));
+  }
+
+  .modal-html h2 {
+    font-size: calc(24px * var(--schoolmenu-font-scale));
+  }
+
+  .modal-html h3 {
+    font-size: calc(20px * var(--schoolmenu-font-scale));
+  }
+
+  .modal-html figcaption {
+    font-size: calc(13px * var(--schoolmenu-font-scale));
+  }
+
+  .modal-html table {
+    font-size: calc(14px * var(--schoolmenu-font-scale));
+  }
+
+  .modal-image__caption,
+  .modal-attachment__size,
+  .modal-section__caption {
+    font-size: calc(13px * var(--schoolmenu-font-scale));
+  }
+
+  .modal-section__content h2 {
+    font-size: calc(22px * var(--schoolmenu-font-scale));
+  }
+
+  .modal-section__content h3 {
+    font-size: calc(19px * var(--schoolmenu-font-scale));
+  }
+
+  .modal-section__content h4 {
+    font-size: calc(17px * var(--schoolmenu-font-scale));
+  }
+
+  .modal-section__texttable {
+    font-size: calc(14px * var(--schoolmenu-font-scale));
+  }
+
+  /* Рейтинг на странице «Информация». */
+  .rating__table {
+    font-size: calc(14px * var(--schoolmenu-font-scale));
+  }
+
+  .rating__title {
+    font-size: calc(18px * var(--schoolmenu-font-scale));
+  }
+
+  .rating__subtitle {
+    font-size: calc(13px * var(--schoolmenu-font-scale));
+  }
+}
+
+/* Узкие экраны: рейтинг ужат сильнее — сохраняем пропорцию. */
+@media (max-width: 560px) {
+  .rating__table {
+    font-size: calc(11.5px * var(--schoolmenu-font-scale));
+  }
+
+  .rating__table th {
+    font-size: calc(10px * var(--schoolmenu-font-scale));
+  }
+
+  .rating__avatar--empty {
+    font-size: calc(11px * var(--schoolmenu-font-scale));
+  }
 }

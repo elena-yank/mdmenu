@@ -115,6 +115,8 @@ const DROP_TAGS = new Set([
 const ALLOWED_ATTRS = new Set([
   'style',
   'class',
+  'id',
+  'data-anchor',
   'title',
   'href',
   'src',
@@ -275,12 +277,20 @@ const sanitizeElement = (element: Element): void => {
   }
 
   if (tag === 'a') {
-    if (!element.getAttribute('href')) {
+    const href = element.getAttribute('href') ?? '';
+    if (!href) {
       unwrap(element);
       return;
     }
-    element.setAttribute('target', '_blank');
-    element.setAttribute('rel', 'noreferrer noopener');
+    // Внутренние ссылки (на раздел приложения) открываются в самом
+    // приложении: не заставляем их открываться в новой вкладке.
+    if (href.startsWith('#')) {
+      element.removeAttribute('target');
+      element.removeAttribute('rel');
+    } else {
+      element.setAttribute('target', '_blank');
+      element.setAttribute('rel', 'noreferrer noopener');
+    }
   }
 
   if (tag === 'img' && !element.getAttribute('src')) {
@@ -510,11 +520,13 @@ const sectionContentToHtml = (block: SectionContent): string => {
 
 const sectionToHtml = (node: SectionNode): string => {
   const summary = node.titleHtml ?? escapeHtml(node.title);
+  // Якорь ссылки пишем в `id`, чтобы он пережил сохранение и разбор HTML.
+  const anchorAttr = node.anchor ? ` id="${escapeHtml(node.anchor)}"` : '';
   // Новый формат: всё содержимое уже лежит в едином списке `content`,
   // включая таблицы, файлы и вложенные подразделы.
   if (node.content && node.content.length > 0) {
     const content = node.content.map(sectionContentToHtml).join('');
-    return `<details><summary>${summary}</summary><div>${content}</div></details>`;
+    return `<details${anchorAttr}><summary>${summary}</summary><div>${content}</div></details>`;
   }
   // Старый формат с отдельными массивами — только для совместимости.
   const images = (node.images ?? [])
@@ -526,7 +538,7 @@ const sectionToHtml = (node: SectionNode): string => {
     node.textHtml ?? (node.text ? multilineToHtml(node.text) : '');
   const content = nodeTextContent ? `<p>${nodeTextContent}</p>` : '';
   const files = node.attachments ? attachmentsToHtml(node.attachments) : '';
-  return `<details><summary>${summary}</summary><div>${content}${images}${rows}${children}${files}</div></details>`;
+  return `<details${anchorAttr}><summary>${summary}</summary><div>${content}${images}${rows}${children}${files}</div></details>`;
 };
 
 const blockToHtml = (block: ModalBlock): string => {
@@ -715,6 +727,12 @@ const parseSection = (details: Element): SectionNode => {
     id: createId(),
     title: summary ? textOf(summary) : '',
   };
+  // Якорь ссылки храним в атрибуте `id` элемента <details>.
+  const anchor =
+    details.getAttribute('id') ?? details.getAttribute('data-anchor');
+  if (anchor) {
+    node.anchor = anchor;
+  }
   if (summary && hasInlineMarkup(summary)) {
     node.titleHtml = summary.innerHTML;
   }

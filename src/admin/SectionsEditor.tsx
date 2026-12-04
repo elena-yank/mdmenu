@@ -1,3 +1,4 @@
+import { createContext, useContext, useState } from 'react';
 import type {
   BlockStyle,
   SectionContent,
@@ -170,6 +171,166 @@ const sectionContentItems = (node: SectionNode): SectionContent[] => {
   }
   return items;
 };
+
+/** Находит раздел по id в дереве, учитывая и `content`, и устаревшие `children`. */
+const findSection = (nodes: SectionNode[], id: string): SectionNode | null => {
+  for (const node of nodes) {
+    if (node.id === id) {
+      return node;
+    }
+    if (node.children) {
+      const inChildren = findSection(node.children, id);
+      if (inChildren) {
+        return inChildren;
+      }
+    }
+    for (const item of node.content ?? []) {
+      if (item.type === 'section') {
+        const inContent = findSection([item.section], id);
+        if (inContent) {
+          return inContent;
+        }
+      }
+    }
+  }
+  return null;
+};
+
+/** true, если `id` — сам узел или один из его подразделов. */
+const containsSection = (node: SectionNode, id: string): boolean => {
+  if (node.id === id) {
+    return true;
+  }
+  if (node.children?.some((child) => containsSection(child, id))) {
+    return true;
+  }
+  return (node.content ?? []).some(
+    (item) => item.type === 'section' && containsSection(item.section, id),
+  );
+};
+
+/** Удаляет раздел с указанным id из дерева, возвращая его отдельно. */
+const removeSection = (
+  nodes: SectionNode[],
+  id: string,
+): { nodes: SectionNode[]; removed: SectionNode | null } => {
+  const holder: { removed: SectionNode | null } = { removed: null };
+
+  const recurse = (list: SectionNode[]): SectionNode[] => {
+    const result: SectionNode[] = [];
+    for (const node of list) {
+      if (node.id === id) {
+        holder.removed = node;
+        continue;
+      }
+      const next: SectionNode = { ...node };
+      if (next.children && next.children.length > 0) {
+        next.children = recurse(next.children);
+      }
+      if (next.content && next.content.length > 0) {
+        const content: SectionContent[] = [];
+        for (const item of next.content) {
+          if (item.type === 'section') {
+            const inner = recurse([item.section]);
+            if (inner.length > 0) {
+              content.push({ type: 'section', section: inner[0] });
+            }
+          } else {
+            content.push(item);
+          }
+        }
+        next.content = content;
+      }
+      result.push(next);
+    }
+    return result;
+  };
+
+  return { nodes: recurse(nodes), removed: holder.removed };
+};
+
+/** Вкладывает раздел `nodeToInsert` внутрь раздела с id `targetId`. */
+const insertSectionInto = (
+  nodes: SectionNode[],
+  targetId: string,
+  nodeToInsert: SectionNode,
+): SectionNode[] =>
+  nodes.map((node) => {
+    if (node.id === targetId) {
+      return {
+        ...node,
+        text: undefined,
+        textHtml: undefined,
+        images: undefined,
+        rows: undefined,
+        children: undefined,
+        attachments: undefined,
+        content: [
+          ...sectionContentItems(node),
+          { type: 'section' as const, section: nodeToInsert },
+        ],
+      };
+    }
+    const next: SectionNode = { ...node };
+    if (next.children && next.children.length > 0) {
+      next.children = insertSectionInto(next.children, targetId, nodeToInsert);
+    }
+    if (next.content && next.content.length > 0) {
+      const content: SectionContent[] = [];
+      for (const item of next.content) {
+        if (item.type === 'section') {
+          const inner = insertSectionInto(
+            [item.section],
+            targetId,
+            nodeToInsert,
+          )[0];
+          content.push({ type: 'section', section: inner });
+        } else {
+          content.push(item);
+        }
+      }
+      next.content = content;
+    }
+    return next;
+  });
+
+/**
+ * Переносит раздел `dragId` внутрь раздела `targetId`, превращая его в
+ * подраздел. Защищает от вложения раздела в самого себя или в свой подраздел.
+ */
+const moveSectionInto = (
+  items: SectionNode[],
+  dragId: string,
+  targetId: string,
+): SectionNode[] => {
+  if (dragId === targetId) {
+    return items;
+  }
+  const dragged = findSection(items, dragId);
+  if (!dragged || containsSection(dragged, targetId)) {
+    return items;
+  }
+  const { nodes, removed } = removeSection(items, dragId);
+  if (!removed) {
+    return items;
+  }
+  return insertSectionInto(nodes, targetId, removed);
+};
+
+/** Общее состояние редактора разделов: раскрытие и перетаскивание. */
+interface SectionsUi {
+  expanded: Set<string>;
+  toggleExpanded: (id: string) => void;
+  dragId: string | null;
+  beginDrag: (id: string) => void;
+  endDrag: () => void;
+  canDropInto: (targetId: string) => boolean;
+  dropInto: (targetId: string) => void;
+}
+
+const SectionsUiContext = createContext<SectionsUi | null>(null);
+
+const useSectionsUi = () => useContext(SectionsUiContext);
 
 interface SectionNodeEditorProps {
   node: SectionNode;
@@ -810,6 +971,11 @@ const SectionNodeEditor = ({
   onMoveUp,
   onMoveDown,
 }: SectionNodeEditorProps) => {
+  const ui = useSectionsUi();
+  const isExpanded = ui ? ui.expanded.has(node.id) : false;
+  const canDrop = ui ? ui.canDropInto(node.id) : false;
+  const [dragOver, setDragOver] = useState(false);
+
   const update = (patch: Partial<SectionNode>) => onChange({ ...node, ...patch });
 
   const contentItems = sectionContentItems(node);
@@ -922,12 +1088,64 @@ const SectionNodeEditor = ({
       className={`admin-section-node admin-section-node--depth-${Math.min(
         depth,
         4,
-      )}`}
+      )}${dragOver ? ' admin-section-node--drop-target' : ''}`}
+      onDragOver={(event) => {
+        if (!canDrop) {
+          return;
+        }
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        if (!dragOver) {
+          setDragOver(true);
+        }
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+          setDragOver(false);
+        }
+      }}
+      onDrop={(event) => {
+        if (!canDrop) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        setDragOver(false);
+        ui?.dropInto(node.id);
+      }}
     >
       <div className="admin-section-node__head">
+        <button
+          type="button"
+          className="admin-collapse-toggle"
+          onClick={() => ui?.toggleExpanded(node.id)}
+          title={isExpanded ? 'Свернуть раздел' : 'Развернуть раздел'}
+          aria-expanded={isExpanded}
+        >
+          {isExpanded ? '▾' : '▸'}
+        </button>
+        <span
+          className="admin-drag-handle"
+          draggable
+          onDragStart={(event) => {
+            event.stopPropagation();
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', node.id);
+            ui?.beginDrag(node.id);
+          }}
+          onDragEnd={() => ui?.endDrag()}
+          title="Перетащите на другой раздел, чтобы сделать его подразделом"
+        >
+          ⠿
+        </span>
         <span className="admin-section-node__badge">
           {depth === 0 ? 'Раздел' : `Подраздел · уровень ${depth + 1}`}
         </span>
+        {!isExpanded ? (
+          <span className="admin-section-node__summary">
+            {node.title || 'Без названия'}
+          </span>
+        ) : null}
         <div className="admin-section-node__head-tools">
           {onMoveUp ? (
             <button
@@ -960,36 +1178,46 @@ const SectionNodeEditor = ({
         </div>
       </div>
 
-      <TextInput
-        value={node.title}
-        onChange={(value) => update({ title: value, titleHtml: undefined })}
-        placeholder="Заголовок строки, по которому нажимают"
-      />
+      {isExpanded ? (
+        <>
+          <TextInput
+            value={node.title}
+            onChange={(value) => update({ title: value, titleHtml: undefined })}
+            placeholder="Заголовок строки, по которому нажимают"
+          />
 
-      <div className="admin-rows">
-        <div className="admin-rows__head">
-          <span className="admin-rows__title">
-            Содержимое раздела · {contentItems.length}
-          </span>
-        </div>
+          <TextInput
+            value={node.anchor ?? ''}
+            onChange={(value) => update({ anchor: value.trim() || undefined })}
+            placeholder="Якорь ссылки (латиницей, например news-january)"
+          />
 
-        {contentItems.map(renderItem)}
+          <div className="admin-rows">
+            <div className="admin-rows__head">
+              <span className="admin-rows__title">
+                Содержимое раздела · {contentItems.length}
+              </span>
+            </div>
 
-        <div className="admin-add__buttons">
-          {CONTENT_TYPES.map((type) => (
-            <button
-              key={type}
-              type="button"
-              className="admin-btn admin-btn--small"
-              onClick={() =>
-                setContent([...contentItems, createContentBlock(type)])
-              }
-            >
-              + {CONTENT_LABELS[type]}
-            </button>
-          ))}
-        </div>
-      </div>
+            {contentItems.map(renderItem)}
+
+            <div className="admin-add__buttons">
+              {CONTENT_TYPES.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  className="admin-btn admin-btn--small"
+                  onClick={() =>
+                    setContent([...contentItems, createContentBlock(type)])
+                  }
+                >
+                  + {CONTENT_LABELS[type]}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 };
@@ -1007,33 +1235,124 @@ export const SectionsEditor = ({
 }: {
   items: SectionNode[];
   onChange: (items: SectionNode[]) => void;
-}) => (
-  <div className="admin-sections">
-    {items.map((node, index) => (
-      <SectionNodeEditor
-        key={node.id}
-        node={node}
-        depth={0}
-        onChange={(next) =>
-          onChange(items.map((item, i) => (i === index ? next : item)))
+}) => {
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [dragId, setDragId] = useState<string | null>(null);
+
+  /** Собирает id всех разделов и подразделов, чтобы развернуть всё сразу. */
+  const collectIds = (nodes: SectionNode[]): string[] => {
+    const ids: string[] = [];
+    const walk = (list: SectionNode[]) => {
+      for (const node of list) {
+        ids.push(node.id);
+        if (node.children) {
+          walk(node.children);
         }
-        onDelete={() => onChange(items.filter((_, i) => i !== index))}
-        onMoveUp={
-          index > 0 ? () => onChange(swap(items, index, index - 1)) : undefined
+        for (const item of node.content ?? []) {
+          if (item.type === 'section') {
+            walk([item.section]);
+          }
         }
-        onMoveDown={
-          index < items.length - 1
-            ? () => onChange(swap(items, index, index + 1))
-            : undefined
-        }
-      />
-    ))}
-    <button
-      type="button"
-      className="admin-btn"
-      onClick={() => onChange([...items, createSectionNode()])}
-    >
-      + Добавить раздел
-    </button>
-  </div>
-);
+      }
+    };
+    walk(nodes);
+    return ids;
+  };
+
+  const toggleExpanded = (id: string) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+
+  const canDropInto = (targetId: string) => {
+    if (!dragId || dragId === targetId) {
+      return false;
+    }
+    const dragged = findSection(items, dragId);
+    return dragged ? !containsSection(dragged, targetId) : false;
+  };
+
+  const dropInto = (targetId: string) => {
+    if (!dragId) {
+      return;
+    }
+    onChange(moveSectionInto(items, dragId, targetId));
+    setDragId(null);
+  };
+
+  const ui: SectionsUi = {
+    expanded,
+    toggleExpanded,
+    dragId,
+    beginDrag: setDragId,
+    endDrag: () => setDragId(null),
+    canDropInto,
+    dropInto,
+  };
+
+  const addSection = () => {
+    const node = createSectionNode();
+    onChange([...items, node]);
+    setExpanded((current) => new Set(current).add(node.id));
+  };
+
+  return (
+    <SectionsUiContext.Provider value={ui}>
+      <div className="admin-sections">
+        <div className="admin-sections__bar">
+          <span className="admin-hint">
+            Сверните лишние разделы и разверните нужный. Перетащите раздел за ⠿
+            на другой раздел, чтобы сделать его подразделом.
+          </span>
+          <div className="admin-sections__bar-buttons">
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost admin-btn--small"
+              onClick={() => setExpanded(new Set(collectIds(items)))}
+            >
+              Развернуть всё
+            </button>
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost admin-btn--small"
+              onClick={() => setExpanded(new Set())}
+            >
+              Свернуть всё
+            </button>
+          </div>
+        </div>
+
+        {items.map((node, index) => (
+          <SectionNodeEditor
+            key={node.id}
+            node={node}
+            depth={0}
+            onChange={(next) =>
+              onChange(items.map((item, i) => (i === index ? next : item)))
+            }
+            onDelete={() => onChange(items.filter((_, i) => i !== index))}
+            onMoveUp={
+              index > 0
+                ? () => onChange(swap(items, index, index - 1))
+                : undefined
+            }
+            onMoveDown={
+              index < items.length - 1
+                ? () => onChange(swap(items, index, index + 1))
+                : undefined
+            }
+          />
+        ))}
+        <button type="button" className="admin-btn" onClick={addSection}>
+          + Добавить раздел
+        </button>
+      </div>
+    </SectionsUiContext.Provider>
+  );
+};

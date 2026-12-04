@@ -183,22 +183,38 @@ const UPLOADED_APP_ID =
   typeof WIDGET_ICONS_FILE.appId === 'number' ? WIDGET_ICONS_FILE.appId : null;
 
 /**
+ * id приложения-владельца коллекции изображений: префикс `icon_id` до `_`.
+ * Например, `231087322_1583003` → `231087322`.
+ */
+const iconOwnerId = (iconId: string): number | null => {
+  const [prefix] = iconId.split('_');
+  const id = Number(prefix);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+
+/**
  * Подходят ли картинки из `widgetIcons.json` для виджета этого приложения.
  *
- * Префикс `icon_id` (`231087322_...`) — это коллекция приложения-владельца,
- * а не сообщество, куда ставится виджет. VK принимает такие `icon_id` в
- * виджете любого сообщества, где установлено это же приложение, поэтому
- * сравнивать префикс с `groupId` нельзя. Проверяем полноту набора и, если
- * в файле записан `appId`, что картинки загружены тем же приложением.
+ * Префикс `icon_id` (`231087322_...`) — это коллекция приложения-владельца.
+ * VK принимает такие `icon_id` в виджете любого сообщества, где установлено
+ * это же приложение, но картинки чужого приложения отклоняет с ошибкой
+ * «...images <префикс>_<номер>...». Поэтому проверяем не записанный в файле
+ * `appId`, а реального владельца каждой картинки: его префикс должен
+ * совпадать с id текущего приложения. Если совпадения нет — картинки
+ * считаем непригодными, и приложение загрузит их в коллекцию заново
+ * (или покажет фото сообщества), а не отправит в VK чужие идентификаторы.
  */
 export const hasWidgetIconsForGroup = (appId?: number): boolean => {
   if (!MENU_ITEMS.every((item) => Boolean(UPLOADED_ICON_IDS[item.id]))) {
     return false;
   }
-  if (UPLOADED_APP_ID && appId) {
-    return UPLOADED_APP_ID === appId;
+  const expected = appId ?? UPLOADED_APP_ID ?? null;
+  if (!expected) {
+    return true;
   }
-  return true;
+  return MENU_ITEMS.every(
+    (item) => iconOwnerId(UPLOADED_ICON_IDS[item.id]) === expected,
+  );
 };
 
 /** Все ли картинки виджета уже загружены (по данным `widgetIcons.json`). */
@@ -488,4 +504,83 @@ export const getSectionFromUrl = (
   }
 
   return direct;
+};
+
+/**
+ * Разбирает строку адреса на id раздела и якорь блока (часть после `/`).
+ * Поддерживает `#info`, `#administration/news-january`, строку параметров
+ * запуска и полный URL. Возвращает `null`, если разобрать не удалось.
+ */
+export const parseSectionTarget = (
+  raw: string | null | undefined,
+): { section: string; anchor?: string } | null => {
+  if (!raw) {
+    return null;
+  }
+
+  let value = raw.trim();
+  try {
+    value = decodeURIComponent(value);
+  } catch {
+    // Некорректное кодирование — работаем со строкой как есть.
+  }
+
+  value = value.replace(/^#?\/?/, '').trim();
+  if (!value) {
+    return null;
+  }
+
+  if (value.includes('=') || value.includes('&')) {
+    const params = new URLSearchParams(value);
+    for (const key of ['hash', 'section', 'ref', 'vk_ref']) {
+      const nested = parseSectionTarget(params.get(key));
+      if (nested) {
+        return nested;
+      }
+    }
+    return null;
+  }
+
+  // Делим по `?` и `#`, но НЕ по `/`: после слэша идёт якорь блока.
+  const segment = value.split(/[&?#]/)[0];
+  const [section, ...rest] = segment.split('/');
+  if (!section) {
+    return null;
+  }
+  const anchor = rest.join('/').trim();
+  return anchor ? { section, anchor } : { section };
+};
+
+/**
+ * Достаёт раздел и якорь блока из адреса страницы.
+ * Порядок источников тот же, что в `getSectionFromLocation`.
+ */
+export const getTargetFromLocation = (): {
+  section: string | null;
+  anchor?: string;
+} => {
+  const params = getLocationSearchParams();
+  const candidates = [
+    window.location.hash,
+    params.get('hash'),
+    params.get('section'),
+    params.get('vk_ref'),
+    params.get('ref'),
+  ];
+
+  for (const candidate of candidates) {
+    const target = parseSectionTarget(candidate);
+    if (target && KNOWN_SECTION_IDS.has(target.section)) {
+      return { section: target.section, anchor: target.anchor };
+    }
+  }
+
+  for (const candidate of candidates) {
+    const target = parseSectionTarget(candidate);
+    if (target) {
+      return { section: target.section, anchor: target.anchor };
+    }
+  }
+
+  return { section: null };
 };

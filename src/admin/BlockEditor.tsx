@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type {
   InlineNode,
   ModalBlock,
@@ -658,6 +659,20 @@ export const BlockEditor = ({
   blocks: ModalBlock[];
   onChange: (blocks: ModalBlock[]) => void;
 }) => {
+  // Свёрнутые блоки держат список компактным: разворачивается только нужный.
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+
+  const toggle = (index: number) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(index)) {
+        next.delete(index);
+      } else {
+        next.add(index);
+      }
+      return next;
+    });
+
   const move = (index: number, direction: -1 | 1) => {
     const target = index + direction;
     if (target < 0 || target >= blocks.length) {
@@ -666,69 +681,159 @@ export const BlockEditor = ({
     const next = [...blocks];
     [next[index], next[target]] = [next[target], next[index]];
     onChange(next);
+    // Раскрытие следует за блоком при перемещении.
+    setExpanded((current) => {
+      const hasIndex = current.has(index);
+      const hasTarget = current.has(target);
+      if (hasIndex === hasTarget) {
+        return current;
+      }
+      const set = new Set(current);
+      if (hasTarget) {
+        set.add(index);
+      } else {
+        set.delete(index);
+      }
+      if (hasIndex) {
+        set.add(target);
+      } else {
+        set.delete(target);
+      }
+      return set;
+    });
+  };
+
+  const duplicate = (index: number) => {
+    const block = blocks[index];
+    onChange([
+      ...blocks.slice(0, index + 1),
+      JSON.parse(JSON.stringify(block)) as ModalBlock,
+      ...blocks.slice(index + 1),
+    ]);
+    setExpanded((current) => {
+      const set = new Set<number>();
+      current.forEach((i) => set.add(i > index ? i + 1 : i));
+      set.add(index + 1);
+      return set;
+    });
+  };
+
+  const removeBlock = (index: number) => {
+    onChange(blocks.filter((_, i) => i !== index));
+    setExpanded((current) => {
+      const set = new Set<number>();
+      current.forEach((i) => {
+        if (i < index) {
+          set.add(i);
+        } else if (i > index) {
+          set.add(i - 1);
+        }
+      });
+      return set;
+    });
+  };
+
+  const addBlock = (type: ModalBlock['type']) => {
+    onChange([...blocks, createBlock(type)]);
+    setExpanded((current) => new Set(current).add(blocks.length));
   };
 
   return (
     <div className="admin-blocks">
-      {blocks.map((block, index) => (
-        <div key={index} className="admin-block">
-          <div className="admin-block__head">
-            <span className="admin-block__title">
-              {index + 1}. {BLOCK_LABELS[block.type]}
-            </span>
-            <div className="admin-block__tools">
-              <button
-                type="button"
-                className="admin-btn admin-btn--ghost admin-btn--small"
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-                title="Выше"
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn--ghost admin-btn--small"
-                disabled={index === blocks.length - 1}
-                onClick={() => move(index, 1)}
-                title="Ниже"
-              >
-                ↓
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn--ghost admin-btn--small"
-                onClick={() =>
-                  onChange([
-                    ...blocks.slice(0, index + 1),
-                    JSON.parse(JSON.stringify(block)) as ModalBlock,
-                    ...blocks.slice(index + 1),
-                  ])
-                }
-                title="Дублировать"
-              >
-                ⧉
-              </button>
-              <button
-                type="button"
-                className="admin-btn admin-btn--ghost admin-btn--small"
-                onClick={() => onChange(blocks.filter((_, i) => i !== index))}
-                title="Удалить"
-              >
-                ✕
-              </button>
-            </div>
-          </div>
-          <div className="admin-block__body">
-            <BlockFields
-              block={block}
-              onChange={(next) =>
-                onChange(blocks.map((entry, i) => (i === index ? next : entry)))
-              }
-            />
-          </div>
+      <div className="admin-blocks__bar">
+        <span className="admin-hint">
+          Разверните только те блоки, которые нужно отредактировать — так список
+          не придётся листать целиком.
+        </span>
+        <div className="admin-blocks__bar-buttons">
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            onClick={() => setExpanded(new Set(blocks.map((_, i) => i)))}
+          >
+            Развернуть всё
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            onClick={() => setExpanded(new Set())}
+          >
+            Свернуть всё
+          </button>
         </div>
-      ))}
+      </div>
+
+      {blocks.map((block, index) => {
+        const isExpanded = expanded.has(index);
+        return (
+          <div key={index} className="admin-block">
+            <div className="admin-block__head">
+              <div className="admin-block__head-left">
+                <button
+                  type="button"
+                  className="admin-collapse-toggle"
+                  onClick={() => toggle(index)}
+                  title={isExpanded ? 'Свернуть блок' : 'Развернуть блок'}
+                  aria-expanded={isExpanded}
+                >
+                  {isExpanded ? '▾' : '▸'}
+                </button>
+                <span className="admin-block__title">
+                  {index + 1}. {BLOCK_LABELS[block.type]}
+                </span>
+              </div>
+              <div className="admin-block__tools">
+                <button
+                  type="button"
+                  className="admin-btn admin-btn--ghost admin-btn--small"
+                  disabled={index === 0}
+                  onClick={() => move(index, -1)}
+                  title="Выше"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className="admin-btn admin-btn--ghost admin-btn--small"
+                  disabled={index === blocks.length - 1}
+                  onClick={() => move(index, 1)}
+                  title="Ниже"
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  className="admin-btn admin-btn--ghost admin-btn--small"
+                  onClick={() => duplicate(index)}
+                  title="Дублировать"
+                >
+                  ⧉
+                </button>
+                <button
+                  type="button"
+                  className="admin-btn admin-btn--ghost admin-btn--small"
+                  onClick={() => removeBlock(index)}
+                  title="Удалить"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+            {isExpanded ? (
+              <div className="admin-block__body">
+                <BlockFields
+                  block={block}
+                  onChange={(next) =>
+                    onChange(
+                      blocks.map((entry, i) => (i === index ? next : entry)),
+                    )
+                  }
+                />
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
 
       <div className="admin-add">
         <span className="admin-add__title">Добавить блок:</span>
@@ -738,7 +843,7 @@ export const BlockEditor = ({
               key={type}
               type="button"
               className="admin-btn admin-btn--small"
-              onClick={() => onChange([...blocks, createBlock(type)])}
+              onClick={() => addBlock(type)}
             >
               + {BLOCK_LABELS[type]}
             </button>

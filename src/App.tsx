@@ -20,6 +20,7 @@ import {
   DEFAULT_WIDGET_TYPE,
   getSectionFromLocation,
   getSectionFromUrl,
+  getTargetFromLocation,
   normalizeSectionId,
 } from './widget';
 import { AdminEditor } from './admin/AdminEditor';
@@ -50,6 +51,11 @@ const isAdminContentRoute = (): boolean =>
 export const App = () => {
   const [activeModal, setActiveModal] = useState<string | null>(null);
   /**
+   * Якорь блока, который нужно раскрыть в открытом окне (часть ссылки
+   * после «/», например `#administration/news-january`).
+   */
+  const [activeAnchor, setActiveAnchor] = useState<string | null>(null);
+  /**
    * Ключ модального дерева. Изменение значения полностью размонтирует и
    * заново создаёт `ModalRoot`. Нужен для мобильных клиентов VK: при
    * скрытии WebView VKUI не успевает доиграть анимацию закрытия окна, и
@@ -72,6 +78,14 @@ export const App = () => {
    * возврата в приложение.
    */
   const closeModalRef = useRef<(section: string | null) => void>(() => {});
+  /**
+   * Открытие раздела по внутренней ссылке из текста (например, из окна
+   * «Информация»). Заполняется внутри эффекта, чтобы обновлять адрес и
+   * служебные переменные навигации так же, как при обычном переходе.
+   */
+  const navigateRef = useRef<(section: string, anchor?: string) => void>(
+    () => {},
+  );
 
   // Виджет сообщества ведёт на vk.com/app<id>_-<group>#<раздел> — VK передаёт
   // фрагмент в параметре запуска `hash`, по нему сразу открываем нужное окно.
@@ -130,8 +144,9 @@ export const App = () => {
     };
 
     /** Показывает раздел и запоминает его как последний. */
-    const showSection = (section: string | null) => {
+    const showSection = (section: string | null, anchor?: string) => {
       setActiveModal(section);
+      setActiveAnchor(section ? anchor ?? null : null);
       if (!section) {
         return;
       }
@@ -177,6 +192,12 @@ export const App = () => {
       return isKnownSection(section) ? section : null;
     };
 
+    /** Якорь блока из адреса страницы (часть после «/» в разделе). */
+    const readLocationAnchor = (): string | undefined => {
+      const target = getTargetFromLocation();
+      return isKnownSection(target.section) ? target.anchor : undefined;
+    };
+
     /**
      * Открывает раздел из адреса страницы.
      *
@@ -194,10 +215,12 @@ export const App = () => {
       }
       closedSection = null;
       if (!force && section === locationSection) {
+        // Раздел тот же, но якорь блока мог измениться.
+        setActiveAnchor(readLocationAnchor() ?? null);
         return section;
       }
       locationSection = section;
-      showSection(section);
+      showSection(section, readLocationAnchor());
       return section;
     };
 
@@ -292,6 +315,27 @@ export const App = () => {
       sectionBeforeHide = null;
     };
 
+    /**
+     * Переход по внутренней ссылке из текста: открывает нужный раздел,
+     * при необходимости раскрывает конкретный блок и обновляет адрес,
+     * чтобы ссылку можно было скопировать или переслать.
+     */
+    navigateRef.current = (section, anchor) => {
+      closedSection = null;
+      closedByUser = false;
+      locationSection = section;
+      showSection(section, anchor);
+      try {
+        const url = new URL(window.location.href);
+        url.hash = anchor
+          ? `${section}/${encodeURIComponent(anchor)}`
+          : section;
+        window.history.replaceState(null, '', url.toString());
+      } catch {
+        // Адрес менять не обязательно — достаточно внутреннего состояния.
+      }
+    };
+
     // Первичное открытие: адрес точнее, параметры запуска — запасной вариант.
     const initialPreviousSection = readLastSection();
     applyLocationSection();
@@ -315,7 +359,7 @@ export const App = () => {
         closedByUser = false;
       }
       locationSection = section;
-      showSection(section);
+      showSection(section, readLocationAnchor());
     };
     window.addEventListener('hashchange', handleHashChange);
 
@@ -481,6 +525,7 @@ export const App = () => {
   const handleModalClose = () => {
     closeModalRef.current(activeModal);
     setActiveModal(null);
+    setActiveAnchor(null);
   };
 
   const handleTileClick = (item: MenuItem) => {
@@ -493,24 +538,36 @@ export const App = () => {
       return;
     }
     setActiveModal(item.id);
+    setActiveAnchor(null);
+  };
+
+  /** Открывает раздел по внутренней ссылке из содержимого окна. */
+  const handleInternalNavigate = (section: string, anchor?: string) => {
+    if (!MODAL_IDS.has(section)) {
+      return;
+    }
+    navigateRef.current(section, anchor);
   };
 
   /**
    * Переводит ошибку VK в понятный текст.
    *
    * Самая частая ошибка установки — `One of the parameters specified was
-   * missing or invalid: tiles[0].icon_id is empty`: VK не нашёл картинку
-   * плитки в коллекции того сообщества, куда ставится виджет. Приложение
-   * теперь загружает картинки в коллекцию выбранного сообщества само,
-   * поэтому подсказываем просто повторить установку.
+   * missing or invalid: tiles[0].icon_id is empty` либо
+   * `...images <префикс>_<номер>...`: VK не нашёл картинку плитки в коллекции
+   * того сообщества, куда ставится виджет, или картинка принадлежит другому
+   * приложению. Приложение загружает картинки в коллекцию выбранного
+   * сообщества само, поэтому подсказываем просто повторить установку.
    */
   const widgetErrorMessage = (message: string): string => {
-    if (/icon_id|tiles/i.test(message)) {
+    if (/icon_id|tiles|images/i.test(message)) {
       return (
-        `${message}. VK не нашёл картинки плиток в коллекции этого сообщества. ` +
-        'Нажмите «Виджет» ещё раз — приложение загрузит картинки заново. ' +
-        'Если повторится, проверьте право app_widget и запустите ' +
-        'npm run widget:icons с ключом этого сообщества.'
+        `${message}. VK не принял картинки плиток: они принадлежат другому ` +
+        'приложению или сообществу. Нажмите «Виджет» ещё раз — приложение ' +
+        'загрузит картинки в коллекцию этого сообщества. Если ошибка ' +
+        'повторится, проверьте право app_widget у ключа сообщества и ' +
+        'запустите npm run widget:icons с ключом этого сообщества, затем ' +
+        'npm run build и переустановите виджет.'
       );
     }
     return message;
@@ -630,6 +687,8 @@ export const App = () => {
       <InfoModal
         key={modalKey}
         activeModal={activeModal}
+        activeAnchor={activeAnchor}
+        onNavigate={handleInternalNavigate}
         onClose={handleModalClose}
       />
 

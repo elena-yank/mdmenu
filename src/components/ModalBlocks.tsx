@@ -1,4 +1,10 @@
-import type { CSSProperties } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+} from 'react';
+import type { CSSProperties, MouseEvent } from 'react';
 import type {
   Attachment,
   BlockStyle,
@@ -9,6 +15,7 @@ import type {
   SectionNode,
 } from '../data/menu';
 import { sanitizeHtml } from '../data/html';
+import { parseSectionTarget } from '../widget';
 
 /** Превращает объект оформления из редактора в инлайн-стили React. */
 export const styleToCss = (style?: BlockStyle): CSSProperties | undefined => {
@@ -26,6 +33,22 @@ export const styleToCss = (style?: BlockStyle): CSSProperties | undefined => {
   if (style.borderRadius !== undefined) css.borderRadius = style.borderRadius;
   return css;
 };
+
+/**
+ * Контекст навигации по разделам окна: позволяет ссылкам внутри текста
+ * открывать другое окно и раскрывать конкретный блок, а разделу — узнать,
+ * что именно его нужно раскрыть.
+ */
+interface SectionNavValue {
+  /** Якорь блока, который нужно раскрыть (часть ссылки после «/»). */
+  activeAnchor: string | null;
+  /** Переход по внутренней ссылке; в предпросмотре админки не задан. */
+  onNavigate?: (section: string, anchor?: string) => void;
+}
+
+const SectionNavContext = createContext<SectionNavValue>({
+  activeAnchor: null,
+});
 
 const inlineCss = (part: InlineNode): CSSProperties => {
   const css: CSSProperties = {};
@@ -299,6 +322,10 @@ const SectionContentView = ({
  * подразделы, таблицу «два изображения в ряд + текст под ними» и файлы.
  */
 const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
+  const { activeAnchor } = useContext(SectionNavContext);
+  const detailsRef = useRef<HTMLDetailsElement | null>(null);
+  const isTarget = Boolean(node.anchor) && node.anchor === activeAnchor;
+
   const hasOrdered = Boolean(node.content?.length);
   const hasContent =
     Boolean(node.text) ||
@@ -309,8 +336,25 @@ const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
     Boolean(node.rows?.length) ||
     Boolean(node.attachments?.length);
 
+  // Когда по ссылке пришли именно на этот раздел — раскрываем его и
+  // прокручиваем к нему. `open` ставим через ref, а не проп: иначе раздел
+  // нельзя было бы снова свернуть вручную.
+  useEffect(() => {
+    const element = detailsRef.current;
+    if (!element || !isTarget) {
+      return;
+    }
+    element.open = true;
+    const timer = window.setTimeout(() => {
+      element.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [isTarget]);
+
   return (
     <details
+      ref={detailsRef}
+      id={node.anchor}
       className={`modal-section modal-section--depth-${Math.min(depth, 3)}`}
     >
       <summary className="modal-section__summary">
@@ -405,13 +449,15 @@ const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
 const renderInline = (part: InlineNode, index: number) => {
   const style = inlineCss(part);
   if (part.type === 'link') {
+    // Внутренние ссылки (на раздел приложения) открываются в самом
+    // приложении, а не в новой вкладке.
+    const internal = part.href.startsWith('#');
     return (
       <a
         key={index}
         className={part.bold ? 'modal-link modal-link--bold' : 'modal-link'}
         href={part.href}
-        target="_blank"
-        rel="noreferrer"
+        {...(internal ? {} : { target: '_blank', rel: 'noreferrer' })}
         style={style}
       >
         {part.value}
@@ -429,8 +475,42 @@ const renderInline = (part: InlineNode, index: number) => {
  * Универсальный рендерер содержимого модального окна.
  * Используется и на публичной странице, и в предпросмотре редактора.
  */
-export const ModalBlocks = ({ blocks }: { blocks: ModalBlock[] }) => (
-  <div className="modal-body">
+export const ModalBlocks = ({
+  blocks,
+  activeAnchor,
+  onNavigate,
+}: {
+  blocks: ModalBlock[];
+  /** Якорь блока, который нужно раскрыть при открытии окна. */
+  activeAnchor?: string | null;
+  /** Переход по внутренней ссылке из текста. */
+  onNavigate?: (section: string, anchor?: string) => void;
+}) => {
+  /**
+   * Перехватываем клики по внутренним ссылкам (начинаются с `#`).
+   * Делегирование работает и для блоков `html`, которые вставляются
+   * через `dangerouslySetInnerHTML`, и для ссылок из `rich`.
+   */
+  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
+    const link = (event.target as Element).closest('a');
+    const href = link?.getAttribute('href') ?? '';
+    if (!href.startsWith('#')) {
+      return;
+    }
+    const target = parseSectionTarget(href);
+    if (!target) {
+      return;
+    }
+    // Внутренняя ссылка не должна менять адрес браузера как обычный якорь.
+    event.preventDefault();
+    onNavigate?.(target.section, target.anchor);
+  };
+
+  return (
+    <SectionNavContext.Provider
+      value={{ activeAnchor: activeAnchor ?? null, onNavigate }}
+    >
+      <div className="modal-body" onClick={handleClick}>
     {blocks.map((block, index) => {
       const css = styleToCss(block.style);
 
@@ -600,5 +680,7 @@ export const ModalBlocks = ({ blocks }: { blocks: ModalBlock[] }) => (
           return null;
       }
     })}
-  </div>
-);
+      </div>
+    </SectionNavContext.Provider>
+  );
+};

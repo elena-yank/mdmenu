@@ -304,7 +304,11 @@ export const RichTextEditor = ({
 
   const insertLink = () => {
     const selected = window.getSelection()?.toString() ?? '';
-    const url = window.prompt('Адрес ссылки', 'https://');
+    const url = window.prompt(
+      'Адрес ссылки. Для перехода внутри приложения введите ' +
+        '#страница/якорь, например #administration/news-january',
+      'https://',
+    );
     if (!url) {
       return;
     }

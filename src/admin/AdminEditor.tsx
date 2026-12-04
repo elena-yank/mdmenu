@@ -3,7 +3,6 @@ import {
   EDITABLE_MODAL_IDS,
   MODAL_LABELS,
   normalizeContent,
-  resetContent,
   saveContent,
   useContent,
 } from '../data/contentStore';
@@ -14,7 +13,6 @@ import type {
 } from '../data/contentStore';
 import {
   normalizeLinks,
-  resetLinks,
   saveLinks,
   useTileLinks,
 } from '../data/linkStore';
@@ -76,6 +74,9 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
   const [visualDrafts, setVisualDrafts] = useState<
     Partial<Record<EditableModalId, string>>
   >({});
+  // Кнопка «вверх» появляется, когда пользователь прокрутил страницу вниз:
+  // в длинной админке легко уехать далеко и сложно вернуться.
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
   // Сервер прислал новую версию (например, правки с другого устройства),
   // а несохранённых изменений нет — подхватываем её в черновик.
@@ -113,6 +114,15 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
       cancelled = true;
       window.clearInterval(timer);
     };
+  }, []);
+
+  // Показываем кнопку «вверх», как только страница прокручена достаточно.
+  useEffect(() => {
+    const handleScroll = () =>
+      setShowScrollTop(window.scrollY > 400);
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
   // Предупреждаем о закрытии/перезагрузке страницы с несохранёнными правками,
@@ -212,32 +222,6 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
         'но на другие устройства и в приложение ВК пока не попали. ' +
         'Исправьте причину и нажмите «Сохранить» ещё раз.',
     });
-  };
-
-  const handleReset = async () => {
-    if (
-      !window.confirm(
-        'Сбросить все правки и вернуть содержимое и ссылки, описанные в коде?',
-      )
-    ) {
-      return;
-    }
-    const content = resetContent();
-    const links = resetLinks();
-    setDraft(clone(content));
-    setLinkDraft(clone(links));
-    setVisualDrafts({});
-    setDirty(false);
-
-    const result = await publishContent(content, links, adminPassword);
-    setStatus(
-      result.ok
-        ? { kind: 'ok', text: 'Правки сброшены и опубликованы.' }
-        : {
-            kind: 'error',
-            text: `Правки сброшены локально. ${result.error}`,
-          },
-    );
   };
 
   const handleExport = () => {
@@ -378,13 +362,6 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
               disabled={!dirty || saving}
             >
               {saving ? 'Публикуем…' : dirty ? 'Сохранить *' : 'Сохранить'}
-            </button>
-            <button
-              type="button"
-              className="admin-btn"
-              onClick={() => void handleReset()}
-            >
-              Сбросить
             </button>
             <button type="button" className="admin-btn" onClick={handleExport}>
               Экспорт JSON
@@ -561,6 +538,17 @@ const EditorScreen = ({ adminPassword }: { adminPassword: string }) => {
           </aside>
         ) : null}
       </div>
+
+      {showScrollTop ? (
+        <button
+          type="button"
+          className="admin__to-top"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          title="Вверх страницы"
+        >
+          ↑ Вверх
+        </button>
+      ) : null}
     </div>
   );
 };

@@ -15,6 +15,10 @@ import { RatingTable } from './RatingTable';
 
 interface InfoModalProps {
   activeModal: string | null;
+  /** Якорь блока, который нужно раскрыть (часть ссылки после «/»). */
+  activeAnchor?: string | null;
+  /** Переход по внутренней ссылке из содержимого окна. */
+  onNavigate?: (section: string, anchor?: string) => void;
   onClose: () => void;
 }
 
@@ -24,7 +28,12 @@ interface InfoModalProps {
  * по адресу `/schoolmenu/admin/content/edit`. Рейтинг показывается внизу
  * страницы «Информация», под всеми текстами и разделами.
  */
-export const InfoModal = ({ activeModal, onClose }: InfoModalProps) => {
+export const InfoModal = ({
+  activeModal,
+  activeAnchor,
+  onNavigate,
+  onClose,
+}: InfoModalProps) => {
   const content = useContent();
 
   return (
@@ -55,7 +64,11 @@ export const InfoModal = ({ activeModal, onClose }: InfoModalProps) => {
             }
           >
             <Div>
-              <ModalBlocks blocks={modal.blocks} />
+              <ModalBlocks
+                blocks={modal.blocks}
+                activeAnchor={activeAnchor}
+                onNavigate={onNavigate}
+              />
               {/* Рейтинг показываем только на странице «Информация». */}
               {item.id === 'info' ? <RatingTable /> : null}
             </Div>
