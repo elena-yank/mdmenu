@@ -651,10 +651,26 @@ const BlockFields = ({
               placeholder="https://… или #страница/якорь"
             />
           </Field>
+          <Field label="Расположение кнопок">
+            <select
+              className="admin-select"
+              value={String(block.columns ?? 1)}
+              onChange={(event) =>
+                onChange({
+                  ...block,
+                  columns: event.target.value === '2' ? 2 : undefined,
+                })
+              }
+            >
+              <option value="1">По одной в ряд</option>
+              <option value="2">Две кнопки в ряд</option>
+            </select>
+          </Field>
           <p className="admin-hint">
             Кнопка выглядит как строка раздела, но не раскрывается, а ведёт по
             ссылке. Внутренние ссылки вида #страница/якорь открывают нужный
-            раздел приложения.
+            раздел приложения. Соседние кнопки с раскладкой «Две кнопки в ряд»
+            выводятся сеткой в две колонки.
           </p>
           <StyleControls
             style={block.style}
@@ -815,6 +831,15 @@ export const BlockEditor = ({
     setExpanded((current) => new Set(current).add(blocks.length));
   };
 
+  /** Раскладывает все существующие кнопки в две колонки или по одной. */
+  const setAllButtonColumns = (columns: 1 | 2 | undefined) => {
+    onChange(
+      blocks.map((block) =>
+        block.type === 'button' ? { ...block, columns } : block,
+      ),
+    );
+  };
+
   /** Все разделы во всех блоках — для переноса блока в раздел другого блока. */
   const sectionOptions = collectBlockSectionOptions(blocks);
 
@@ -899,6 +924,24 @@ export const BlockEditor = ({
           >
             Свернуть всё
           </button>
+          {blocks.filter((block) => block.type === 'button').length >= 2 ? (
+            <>
+              <button
+                type="button"
+                className="admin-btn admin-btn--ghost admin-btn--small"
+                onClick={() => setAllButtonColumns(2)}
+              >
+                Кнопки в 2 столбца
+              </button>
+              <button
+                type="button"
+                className="admin-btn admin-btn--ghost admin-btn--small"
+                onClick={() => setAllButtonColumns(undefined)}
+              >
+                Кнопки по одной
+              </button>
+            </>
+          ) : null}
         </div>
       </div>
 

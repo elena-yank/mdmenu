@@ -447,10 +447,13 @@ const buttonToHtml = (
   inner: string,
   href: string,
   style?: BlockStyle,
+  columns?: 1 | 2,
 ): string => {
   const external = href ? !href.startsWith('#') : false;
   const target = external ? ' target="_blank" rel="noreferrer"' : '';
-  return `<a class="modal-section__summary modal-section__summary--link" href="${escapeHtml(href)}"${target}${styleAttr(style)}>${inner}</a>`;
+  // Раскладку «две в ряд» храним классом — он переживает сохранение и разбор.
+  const colsClass = columns === 2 ? ' modal-section__summary--cols-2' : '';
+  return `<a class="modal-section__summary modal-section__summary--link${colsClass}" href="${escapeHtml(href)}"${target}${styleAttr(style)}>${inner}</a>`;
 };
 
 /** Экранирует многострочный текст и превращает переносы в `<br>`. */
@@ -547,18 +550,31 @@ const sectionContentToHtml = (block: SectionContent): string => {
     case 'textTable': {
       const headRow = block.header ? block.rows[0] : undefined;
       const bodyRows = block.header ? block.rows.slice(1) : block.rows;
+      // Ячейка со ссылкой хранится в cellsHtml; без неё — обычный текст.
+      const cellToHtml = (
+        cell: string,
+        rowIndex: number,
+        cellIndex: number,
+        tag: 'th' | 'td',
+      ) => {
+        const inner =
+          block.cellsHtml?.[rowIndex]?.[cellIndex] ?? escapeHtml(cell);
+        return `<${tag}>${inner}</${tag}>`;
+      };
       const head = headRow
         ? `<thead><tr>${headRow
-            .map((cell) => `<th>${escapeHtml(cell)}</th>`)
+            .map((cell, cellIndex) => cellToHtml(cell, 0, cellIndex, 'th'))
             .join('')}</tr></thead>`
         : '';
       const body = bodyRows
-        .map(
-          (row) =>
-            `<tr>${row
-              .map((cell) => `<td>${escapeHtml(cell)}</td>`)
-              .join('')}</tr>`,
-        )
+        .map((row, rowIndex) => {
+          const sourceIndex = block.header ? rowIndex + 1 : rowIndex;
+          return `<tr>${row
+            .map((cell, cellIndex) =>
+              cellToHtml(cell, sourceIndex, cellIndex, 'td'),
+            )
+            .join('')}</tr>`;
+        })
         .join('');
       return `<table${styleAttr(block.style)}>${head}<tbody>${body}</tbody></table>`;
     }
@@ -571,6 +587,7 @@ const sectionContentToHtml = (block: SectionContent): string => {
         block.titleHtml ?? escapeHtml(block.title),
         block.href,
         block.style,
+        block.columns,
       );
     case 'section':
       return sectionToHtml(block.section);
@@ -667,7 +684,12 @@ const blockToHtml = (block: ModalBlock): string => {
         .map(sectionToHtml)
         .join('')}</div>`;
     case 'button':
-      return buttonToHtml(escapeHtml(block.title), block.href, block.style);
+      return buttonToHtml(
+        escapeHtml(block.title),
+        block.href,
+        block.style,
+        block.columns,
+      );
     default:
       return '';
   }
@@ -786,11 +808,17 @@ const isButtonLink = (element: Element): boolean =>
 
 const parseButtonLink = (element: Element): SectionContent => {
   const style = readStyle(element);
+  const columns: 1 | 2 | undefined = (
+    element.getAttribute('class') ?? ''
+  ).includes('modal-section__summary--cols-2')
+    ? 2
+    : undefined;
   return {
     type: 'button',
     title: nodeText(element).trim(),
     href: element.getAttribute('href') ?? '',
     ...(hasInlineMarkup(element) ? { titleHtml: element.innerHTML } : {}),
+    ...(columns ? { columns } : {}),
     ...(style ? { style } : {}),
   };
 };
@@ -894,25 +922,38 @@ const parseSection = (details: Element): SectionNode => {
     const rowElements = Array.from(table.querySelectorAll('tr')).filter(
       (row) => row.closest('table') === table,
     );
-    const rows = rowElements
-      .map((row) =>
-        Array.from(row.children)
-          .filter((cell) =>
-            ['td', 'th'].includes(cell.tagName.toLowerCase()),
-          )
-          .map((cell) => nodeText(cell).trim()),
-      )
-      .filter((row) => row.length > 0);
-    if (rows.length === 0) {
+    const entries = rowElements
+      .map((row) => {
+        const cells = Array.from(row.children).filter((cell) =>
+          ['td', 'th'].includes(cell.tagName.toLowerCase()),
+        );
+        return {
+          texts: cells.map((cell) => nodeText(cell).trim()),
+          // Ссылки и форматирование внутри ячейки сохраняем как HTML.
+          html: cells.map((cell) =>
+            hasInlineMarkup(cell) ? cell.innerHTML : '',
+          ),
+        };
+      })
+      .filter((entry) => entry.texts.length > 0);
+    if (entries.length === 0) {
       return null;
     }
+    const rows = entries.map((entry) => entry.texts);
+    const cellsHtml = entries.map((entry) => entry.html);
+    const hasCellHtml = cellsHtml.some((row) =>
+      row.some((cell) => cell !== ''),
+    );
     const header = Array.from(rowElements[0]?.children ?? []).some(
       (cell) => cell.tagName.toLowerCase() === 'th',
     );
+    const style = readStyle(table);
     return {
       type: 'textTable',
       rows,
+      ...(hasCellHtml ? { cellsHtml } : {}),
       ...(header ? { header: true } : {}),
+      ...(style ? { style } : {}),
     };
   };
 
@@ -1418,10 +1459,16 @@ const elementToBlocks = (element: Element): ModalBlock[] => {
 
   // Кнопка-ссылка, сохранённая как <a class="modal-section__summary--link">.
   if (tag === 'a' && className.includes('modal-section__summary--link')) {
+    const columns: 1 | 2 | undefined = className.includes(
+      'modal-section__summary--cols-2',
+    )
+      ? 2
+      : undefined;
     const block: ModalBlock = {
       type: 'button',
       title: nodeText(element).trim(),
       href: element.getAttribute('href') ?? '',
+      ...(columns ? { columns } : {}),
       ...(style ? { style } : {}),
     };
     return [block];

@@ -589,6 +589,25 @@ a.modal-contact__value:hover {
   gap: 8px;
 }
 
+/* Ряд кнопок-ссылок: по умолчанию столбик, при раскладке — две колонки. */
+.modal-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.modal-buttons--cols-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 480px) {
+  .modal-buttons--cols-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
 .modal-section {
   border-radius: 12px;
   background: var(--vkui--color_background_secondary);
@@ -771,7 +790,8 @@ a.modal-contact__value:hover {
 .modal-section__texttable td {
   padding: 8px 10px;
   border: 1px solid var(--vkui--color_separator_primary);
-  text-align: left;
+  /* Выравнивание наследуется от <table>, чтобы работал выбор слева/центр/справа. */
+  text-align: inherit;
   vertical-align: top;
 }
 
@@ -1599,6 +1619,52 @@ a.modal-contact__value:hover {
 .admin-color--small {
   width: 36px;
   height: 26px;
+}
+
+/* Ячейка текстовой таблицы в редакторе разделов: текст со ссылками. */
+.admin-cell-editor {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 9px 11px;
+  border: 1px solid #33404f;
+  border-radius: 8px;
+  background: #0e141b;
+  color: #e8ecf3;
+  font-size: 13px;
+  line-height: 1.4;
+  outline: none;
+  word-break: break-word;
+}
+
+.admin-cell-editor:focus {
+  border-color: #2f6fed;
+  box-shadow: 0 0 0 2px rgba(47, 111, 237, 0.25);
+}
+
+.admin-cell-editor:empty::before {
+  content: attr(data-placeholder);
+  color: #6b7686;
+  pointer-events: none;
+}
+
+.admin-cell-editor a {
+  color: #6ea8ff;
+  text-decoration: underline;
+}
+
+/* Всплывающая панель ссылок над выделенным текстом ячейки. */
+.admin-cell-toolbar {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #33404f;
+  border-radius: 8px;
+  background: #16202c;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  transform: translate(-50%, calc(-100% - 6px));
 }
 
 /* ---------- Блоки ---------- */

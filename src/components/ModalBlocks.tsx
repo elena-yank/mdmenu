@@ -265,6 +265,66 @@ const SectionListItem = ({
     <li>{text}</li>
   );
 
+/** Один элемент потока кнопок при раскладке в две колонки. */
+interface ButtonRunItem {
+  title: string;
+  titleHtml?: string;
+  href: string;
+  style?: BlockStyle;
+}
+
+/** Группа потока: одиночный элемент или ряд кнопок в две колонки. */
+type ButtonGroup<T> =
+  | { type: 'single'; block: T; index: number }
+  | { type: 'buttons'; startIndex: number; items: ButtonRunItem[] };
+
+/** true, если кнопка должна стоять в ряду из двух колонок. */
+const isTwoColumnButton = (block: {
+  type: string;
+  columns?: 1 | 2;
+}): boolean => block.type === 'button' && block.columns === 2;
+
+/**
+ * Объединяет соседние кнопки с раскладкой «две в ряд» в одну группу, чтобы
+ * вывести их сеткой. Остальные блоки идут по одному; одиночная кнопка во
+ * всю ширину, даже если у неё включена раскладка в две колонки.
+ */
+const groupButtons = <T extends { type: string; columns?: 1 | 2 }>(
+  blocks: T[],
+): ButtonGroup<T>[] => {
+  const groups: ButtonGroup<T>[] = [];
+  let i = 0;
+  while (i < blocks.length) {
+    if (isTwoColumnButton(blocks[i])) {
+      const startIndex = i;
+      const items: ButtonRunItem[] = [];
+      while (i < blocks.length && isTwoColumnButton(blocks[i])) {
+        const button = blocks[i] as unknown as ButtonRunItem;
+        items.push({
+          title: button.title,
+          titleHtml: button.titleHtml,
+          href: button.href,
+          style: button.style,
+        });
+        i += 1;
+      }
+      if (items.length >= 2) {
+        groups.push({ type: 'buttons', startIndex, items });
+      } else {
+        groups.push({
+          type: 'single',
+          block: blocks[startIndex],
+          index: startIndex,
+        });
+      }
+      continue;
+    }
+    groups.push({ type: 'single', block: blocks[i], index: i });
+    i += 1;
+  }
+  return groups;
+};
+
 /**
  * Элементы раздела в том порядке, в котором их набрали или добавили
  * в редакторе: абзацы, заголовки, списки, картинки, цитаты, разделители,
@@ -278,7 +338,27 @@ const SectionContentView = ({
   depth: number;
 }) => (
   <div className="modal-section__content">
-    {content.map((block, index) => {
+    {groupButtons(content).map((group) => {
+      if (group.type === 'buttons') {
+        return (
+          <div
+            key={`buttons-${group.startIndex}`}
+            className="modal-buttons modal-buttons--cols-2"
+          >
+            {group.items.map((item, itemIndex) => (
+              <SectionButtonView
+                key={itemIndex}
+                title={item.title}
+                titleHtml={item.titleHtml}
+                href={item.href}
+                style={item.style}
+              />
+            ))}
+          </div>
+        );
+      }
+      const block = group.block;
+      const index = group.index;
       switch (block.type) {
         case 'text':
           return block.html ? (
@@ -369,6 +449,23 @@ const SectionContentView = ({
         case 'textTable': {
           const headRow = block.header ? block.rows[0] : undefined;
           const bodyRows = block.header ? block.rows.slice(1) : block.rows;
+          // Ячейка со ссылкой хранится в cellsHtml; без неё — обычный текст.
+          const renderCell = (
+            cell: string,
+            rowIndex: number,
+            cellIndex: number,
+            Cell: 'th' | 'td',
+          ) => {
+            const cellHtml = block.cellsHtml?.[rowIndex]?.[cellIndex];
+            return cellHtml ? (
+              <Cell
+                key={cellIndex}
+                dangerouslySetInnerHTML={{ __html: sanitizeHtml(cellHtml) }}
+              />
+            ) : (
+              <Cell key={cellIndex}>{cell}</Cell>
+            );
+          };
           return (
             <table
               key={index}
@@ -378,18 +475,23 @@ const SectionContentView = ({
               {headRow ? (
                 <thead>
                   <tr>
-                    {headRow.map((cell, cellIndex) => (
-                      <th key={cellIndex}>{cell}</th>
-                    ))}
+                    {headRow.map((cell, cellIndex) =>
+                      renderCell(cell, 0, cellIndex, 'th'),
+                    )}
                   </tr>
                 </thead>
               ) : null}
               <tbody>
                 {bodyRows.map((row, rowIndex) => (
                   <tr key={rowIndex}>
-                    {row.map((cell, cellIndex) => (
-                      <td key={cellIndex}>{cell}</td>
-                    ))}
+                    {row.map((cell, cellIndex) =>
+                      renderCell(
+                        cell,
+                        block.header ? rowIndex + 1 : rowIndex,
+                        cellIndex,
+                        'td',
+                      ),
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -598,7 +700,26 @@ export const ModalBlocks = ({
       value={{ activeAnchor: activeAnchor ?? null, onNavigate }}
     >
       <div className="modal-body" onClick={handleClick}>
-    {blocks.map((block, index) => {
+    {groupButtons(blocks).map((group) => {
+      if (group.type === 'buttons') {
+        return (
+          <div
+            key={`buttons-${group.startIndex}`}
+            className="modal-buttons modal-buttons--cols-2"
+          >
+            {group.items.map((item, itemIndex) => (
+              <SectionButtonView
+                key={itemIndex}
+                title={item.title}
+                href={item.href}
+                style={item.style}
+              />
+            ))}
+          </div>
+        );
+      }
+      const block = group.block;
+      const index = group.index;
       const css = styleToCss(block.style);
 
       switch (block.type) {

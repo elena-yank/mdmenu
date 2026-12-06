@@ -1,4 +1,11 @@
-import { createContext, useContext, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import type {
   BlockStyle,
   SectionContent,
@@ -892,6 +899,20 @@ const SectionContentItemEditor = ({
           onChange={(href) => onChange({ ...block, href })}
           placeholder="Ссылка: https://… или #раздел/якорь"
         />
+        <select
+          className="admin-select"
+          title="Расположение кнопок"
+          value={String(block.columns ?? 1)}
+          onChange={(event) =>
+            onChange({
+              ...block,
+              columns: event.target.value === '2' ? 2 : undefined,
+            })
+          }
+        >
+          <option value="1">По одной в ряд</option>
+          <option value="2">Две кнопки в ряд</option>
+        </select>
         <p className="admin-hint">
           Кнопка выглядит как строка раздела, но не раскрывается, а ведёт по
           ссылке. Внутренние ссылки вида #страница/якорь открывают нужный
@@ -1023,7 +1044,194 @@ const normalizeTableRows = (rows: string[][]): string[][] => {
   );
 };
 
-/** Редактор текстовой таблицы: ячейки, строки и столбцы. */
+/**
+ * Ячейка текстовой таблицы: текст со ссылками. При выделении фрагмента над
+ * ним появляется панель, которой можно привязать ссылку к тексту или снять
+ * её. Содержимое хранится и как обычный текст, и как HTML (ссылки).
+ */
+const TableCellEditor = ({
+  text,
+  html,
+  placeholder,
+  onChange,
+}: {
+  text: string;
+  html?: string;
+  placeholder?: string;
+  onChange: (text: string, html?: string) => void;
+}) => {
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const lastValueRef = useRef<string | null>(null);
+  const savedRangeRef = useRef<Range | null>(null);
+  const onChangeRef = useRef(onChange);
+  const [toolbar, setToolbar] = useState<{ top: number; left: number } | null>(
+    null,
+  );
+  const [linkActive, setLinkActive] = useState(false);
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
+  const value = html ?? (text ? escapeHtml(text).replace(/\n/g, '<br>') : '');
+
+  // Внешнее значение переносим в DOM только когда оно реально изменилось:
+  // при наборе текста DOM уже актуален, перезапись сбила бы курсор.
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || value === lastValueRef.current) {
+      return;
+    }
+    editor.innerHTML = value;
+    lastValueRef.current = value;
+  }, [value]);
+
+  /** Читает содержимое ячейки и сообщает его наружу (текст + HTML). */
+  const emitChange = useCallback(() => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+    const hasLink = Boolean(editor.querySelector('a'));
+    const plain = (editor.textContent ?? '').replace(/\u00a0/g, ' ');
+    const nextHtml = hasLink ? editor.innerHTML : undefined;
+    // Каноническое значение сравниваем с DOM при следующей отрисовке,
+    // чтобы не сбрасывать курсор во время набора текста.
+    lastValueRef.current =
+      nextHtml ?? escapeHtml(plain).replace(/\n/g, '<br>');
+    onChangeRef.current(plain, nextHtml);
+  }, []);
+
+  /** Показывает панель ссылок рядом с выделением внутри ячейки. */
+  const updateToolbar = useCallback(() => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (
+      !editor ||
+      !selection ||
+      selection.rangeCount === 0 ||
+      selection.isCollapsed
+    ) {
+      setToolbar(null);
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    if (!editor.contains(range.commonAncestorContainer)) {
+      setToolbar(null);
+      return;
+    }
+    savedRangeRef.current = range.cloneRange();
+    const node =
+      range.commonAncestorContainer.nodeType === 1
+        ? (range.commonAncestorContainer as Element)
+        : range.commonAncestorContainer.parentElement;
+    setLinkActive(Boolean(node?.closest('a')));
+    const rect = range.getBoundingClientRect();
+    setToolbar({ top: rect.top, left: rect.left + rect.width / 2 });
+  }, []);
+
+  useEffect(() => {
+    document.addEventListener('selectionchange', updateToolbar);
+    return () => document.removeEventListener('selectionchange', updateToolbar);
+  }, [updateToolbar]);
+
+  /** Возвращает фокус и выделение в ячейку перед командой. */
+  const restoreSelection = () => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+    editor.focus();
+    const range = savedRangeRef.current;
+    const selection = window.getSelection();
+    if (range && selection) {
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+  };
+
+  /** Привязывает ссылку к выделенному тексту. */
+  const applyLink = () => {
+    const url = window.prompt(
+      'Адрес ссылки. Для перехода внутри приложения введите ' +
+        '#страница/якорь, например #administration/news-january',
+      'https://',
+    );
+    if (!url) {
+      return;
+    }
+    restoreSelection();
+    document.execCommand('createLink', false, url);
+    editorRef.current?.querySelectorAll('a[href]').forEach((link) => {
+      const href = link.getAttribute('href') ?? '';
+      if (href.startsWith('#')) {
+        link.removeAttribute('target');
+        link.removeAttribute('rel');
+      } else {
+        link.setAttribute('target', '_blank');
+        link.setAttribute('rel', 'noreferrer');
+      }
+    });
+    emitChange();
+    updateToolbar();
+  };
+
+  /** Снимает ссылку с выделенного текста. */
+  const removeLink = () => {
+    restoreSelection();
+    document.execCommand('unlink');
+    emitChange();
+    updateToolbar();
+  };
+
+  return (
+    <>
+      <div
+        ref={editorRef}
+        className="admin-cell-editor"
+        contentEditable
+        suppressContentEditableWarning
+        role="textbox"
+        data-placeholder={placeholder ?? 'Ячейка'}
+        onInput={emitChange}
+        onMouseUp={updateToolbar}
+        onKeyUp={updateToolbar}
+        onBlur={() => {
+          emitChange();
+          setToolbar(null);
+        }}
+      />
+      {toolbar ? (
+        <div
+          className="admin-cell-toolbar"
+          style={{ top: toolbar.top, left: toolbar.left }}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          <button
+            type="button"
+            className="admin-btn admin-btn--small"
+            title="Привязать ссылку к выделенному тексту"
+            onClick={applyLink}
+          >
+            🔗 Ссылка
+          </button>
+          {linkActive ? (
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost admin-btn--small"
+              title="Убрать ссылку с выделенного текста"
+              onClick={removeLink}
+            >
+              ⛓ Убрать
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+/** Редактор текстовой таблицы: ячейки, строки, столбцы и выравнивание. */
 const TextTableItemEditor = ({
   block,
   index,
@@ -1044,15 +1252,47 @@ const TextTableItemEditor = ({
   const rows = normalizeTableRows(block.rows);
   const columns = rows[0]?.length ?? 1;
 
-  const setRows = (next: string[][]) =>
-    onChange({ ...block, rows: normalizeTableRows(next) });
+  // Сетка ячеек: обычный текст и HTML-вариант (ссылки) каждой ячейки.
+  const grid = rows.map((row, rowIndex) =>
+    row.map((cell, columnIndex) => ({
+      text: cell,
+      html: block.cellsHtml?.[rowIndex]?.[columnIndex] ?? '',
+    })),
+  );
 
-  const updateCell = (rowIndex: number, columnIndex: number, value: string) =>
-    setRows(
-      rows.map((row, rowIndex_) =>
+  /** Записывает сетку обратно, выравнивая размеры и очищая пустой HTML. */
+  const commit = (next: { text: string; html: string }[][]) => {
+    const nextRows = normalizeTableRows(
+      next.map((row) => row.map((cell) => cell.text)),
+    );
+    const nextColumns = nextRows[0]?.length ?? 1;
+    const cellsHtml = nextRows.map((_, rowIndex) =>
+      Array.from(
+        { length: nextColumns },
+        (_, columnIndex) => next[rowIndex]?.[columnIndex]?.html ?? '',
+      ),
+    );
+    const hasHtml = cellsHtml.some((row) =>
+      row.some((cell) => cell.trim() !== ''),
+    );
+    onChange({
+      ...block,
+      rows: nextRows,
+      cellsHtml: hasHtml ? cellsHtml : undefined,
+    });
+  };
+
+  const updateCell = (
+    rowIndex: number,
+    columnIndex: number,
+    text: string,
+    html: string,
+  ) =>
+    commit(
+      grid.map((row, rowIndex_) =>
         rowIndex_ === rowIndex
           ? row.map((cell, columnIndex_) =>
-              columnIndex_ === columnIndex ? value : cell,
+              columnIndex_ === columnIndex ? { text, html } : cell,
             )
           : row,
       ),
@@ -1080,23 +1320,45 @@ const TextTableItemEditor = ({
         Первая строка — заголовок
       </label>
 
+      <div className="admin-field">
+        <span className="admin-field__label">
+          Выравнивание текста в таблице
+        </span>
+        <AlignField
+          value={block.style?.textAlign}
+          onChange={(textAlign) =>
+            onChange({ ...block, style: withAlign(block.style, textAlign) })
+          }
+        />
+      </div>
+
+      <p className="admin-hint">
+        Выделите текст в ячейке — появится кнопка, чтобы привязать или убрать
+        ссылку.
+      </p>
+
       <div className="admin-parts">
-        {rows.map((row, rowIndex) => (
+        {grid.map((row, rowIndex) => (
           <div key={rowIndex} className="admin-line admin-line--pair">
             {row.map((cell, columnIndex) => (
-              <TextInput
+              <TableCellEditor
                 key={columnIndex}
-                value={cell}
-                onChange={(value) => updateCell(rowIndex, columnIndex, value)}
+                text={cell.text}
+                html={cell.html || undefined}
                 placeholder={
                   block.header && rowIndex === 0 ? 'Заголовок' : 'Ячейка'
+                }
+                onChange={(text, html) =>
+                  updateCell(rowIndex, columnIndex, text, html ?? '')
                 }
               />
             ))}
             <button
               type="button"
               className="admin-btn admin-btn--ghost admin-btn--small"
-              onClick={() => setRows(rows.filter((_, i) => i !== rowIndex))}
+              onClick={() =>
+                commit(grid.filter((_, i) => i !== rowIndex))
+              }
               title="Удалить строку"
             >
               ✕
@@ -1110,7 +1372,10 @@ const TextTableItemEditor = ({
           type="button"
           className="admin-btn admin-btn--small"
           onClick={() =>
-            setRows([...rows, Array.from({ length: columns }, () => '')])
+            commit([
+              ...grid,
+              Array.from({ length: columns }, () => ({ text: '', html: '' })),
+            ])
           }
         >
           + Строка
@@ -1118,7 +1383,9 @@ const TextTableItemEditor = ({
         <button
           type="button"
           className="admin-btn admin-btn--small"
-          onClick={() => setRows(rows.map((row) => [...row, '']))}
+          onClick={() =>
+            commit(grid.map((row) => [...row, { text: '', html: '' }]))
+          }
         >
           + Столбец
         </button>
@@ -1126,7 +1393,7 @@ const TextTableItemEditor = ({
           <button
             type="button"
             className="admin-btn admin-btn--small"
-            onClick={() => setRows(rows.map((row) => row.slice(0, -1)))}
+            onClick={() => commit(grid.map((row) => row.slice(0, -1)))}
           >
             − Столбец
           </button>
