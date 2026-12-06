@@ -429,6 +429,20 @@ const attachmentsToHtml = (items: Attachment[]): string => {
   return `<ul>${lines}</ul>`;
 };
 
+/**
+ * Кнопка-ссылка в HTML: та же разметка, что у заголовка раздела, но без
+ * `<details>` — при разборе обратно превращается в блок/элемент `button`.
+ */
+const buttonToHtml = (
+  inner: string,
+  href: string,
+  style?: BlockStyle,
+): string => {
+  const external = href ? !href.startsWith('#') : false;
+  const target = external ? ' target="_blank" rel="noreferrer"' : '';
+  return `<a class="modal-section__summary modal-section__summary--link" href="${escapeHtml(href)}"${target}${styleAttr(style)}>${inner}</a>`;
+};
+
 /** Экранирует многострочный текст и превращает переносы в `<br>`. */
 const multilineToHtml = (value: string): string =>
   escapeHtml(value).replace(/\n/g, '<br>');
@@ -440,6 +454,21 @@ const sectionCellToHtml = (image: SectionImage): string => {
   return imageToHtml(image.src, image.alt, image.caption, image.href);
 };
 
+/**
+ * Класс строки с единственной картинкой, выровненной не слева. Используем
+ * класс, а не инлайн-стиль: он не путается с оформлением текста и переживает
+ * очистку HTML, поэтому выравнивание сохраняется при правках в визуальном
+ * редакторе.
+ */
+const singleRowClass = (row: SectionRow): string => {
+  if (row.right || !row.singleAlign) {
+    return '';
+  }
+  return row.singleAlign === 'right'
+    ? 'section-row--single-right'
+    : 'section-row--single-center';
+};
+
 /** Строки таблицы раздела: картинки в ряд и текст под ними. */
 const sectionRowsToHtml = (rows: SectionRow[]): string =>
   rows
@@ -448,7 +477,8 @@ const sectionRowsToHtml = (rows: SectionRow[]): string =>
       const rowText =
         row.textHtml ?? (row.text ? multilineToHtml(row.text) : '');
       const text = rowText ? `<p${styleAttr(row.style)}>${rowText}</p>` : '';
-      return `<div>${cells}${text}</div>`;
+      const cls = singleRowClass(row);
+      return `<div${cls ? ` class="${cls}"` : ''}>${cells}${text}</div>`;
     })
     .join('');
 
@@ -511,6 +541,12 @@ const sectionContentToHtml = (block: SectionContent): string => {
       return sectionRowsToHtml(block.rows);
     case 'attachments':
       return attachmentsToHtml(block.items);
+    case 'button':
+      return buttonToHtml(
+        block.titleHtml ?? escapeHtml(block.title),
+        block.href,
+        block.style,
+      );
     case 'section':
       return sectionToHtml(block.section);
     default:
@@ -603,6 +639,8 @@ const blockToHtml = (block: ModalBlock): string => {
       return `<div class="modal-sections"${styleAttr(block.style)}>${block.items
         .map(sectionToHtml)
         .join('')}</div>`;
+    case 'button':
+      return buttonToHtml(escapeHtml(block.title), block.href, block.style);
     default:
       return '';
   }
@@ -704,6 +742,22 @@ const parseSectionImage = (figure: Element): SectionImage | null => {
     alt: img.getAttribute('alt') ?? '',
     caption: textOf(caption) || undefined,
     href: link?.getAttribute('href') ?? undefined,
+  };
+};
+
+/** Кнопку-ссылку узнаём по классу, который проставляет `buttonToHtml`. */
+const isButtonLink = (element: Element): boolean =>
+  element.tagName.toLowerCase() === 'a' &&
+  (element.getAttribute('class') ?? '').includes('modal-section__summary--link');
+
+const parseButtonLink = (element: Element): SectionContent => {
+  const style = readStyle(element);
+  return {
+    type: 'button',
+    title: nodeText(element).trim(),
+    href: element.getAttribute('href') ?? '',
+    ...(hasInlineMarkup(element) ? { titleHtml: element.innerHTML } : {}),
+    ...(style ? { style } : {}),
   };
 };
 
@@ -831,6 +885,13 @@ const parseSection = (details: Element): SectionNode => {
   /** Разбирает заголовок, цитату, разделитель или таблицу. */
   const addElementContent = (element: Element): boolean => {
     const tag = element.tagName.toLowerCase();
+    if (tag === 'a') {
+      if (isButtonLink(element)) {
+        content.push(parseButtonLink(element));
+        return true;
+      }
+      return false;
+    }
     if (/^h[1-6]$/.test(tag)) {
       addHeading(element);
       return true;
@@ -1012,6 +1073,14 @@ const parseSection = (details: Element): SectionNode => {
         };
         if (images[1]) {
           row.right = images[1];
+        } else {
+          // Выравнивание единственной картинки храним классом строки.
+          const rowClass = child.getAttribute('class') ?? '';
+          if (rowClass.includes('section-row--single-center')) {
+            row.singleAlign = 'center';
+          } else if (rowClass.includes('section-row--single-right')) {
+            row.singleAlign = 'right';
+          }
         }
         const text = textOf(textElement ?? null);
         if (text) {
@@ -1301,6 +1370,16 @@ const elementToBlocks = (element: Element): ModalBlock[] => {
   const className = element.getAttribute('class') ?? '';
   const style = readStyle(element);
 
+  // Кнопка-ссылка, сохранённая как <a class="modal-section__summary--link">.
+  if (tag === 'a' && className.includes('modal-section__summary--link')) {
+    const block: ModalBlock = {
+      type: 'button',
+      title: nodeText(element).trim(),
+      href: element.getAttribute('href') ?? '',
+      ...(style ? { style } : {}),
+    };
+    return [block];
+  }
   if (tag === 'details') {
     return [
       {

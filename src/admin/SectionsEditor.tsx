@@ -47,6 +47,7 @@ const CONTENT_LABELS: Record<SectionContent['type'], string> = {
   table: 'Таблица с картинками',
   textTable: 'Текстовая таблица',
   attachments: 'Прикреплённые файлы',
+  button: 'Кнопка-ссылка',
   section: 'Подраздел',
 };
 
@@ -60,6 +61,7 @@ const CONTENT_TYPES: SectionContent['type'][] = [
   'table',
   'textTable',
   'attachments',
+  'button',
   'section',
 ];
 
@@ -135,6 +137,8 @@ const createContentBlock = (type: SectionContent['type']): SectionContent => {
       };
     case 'attachments':
       return { type: 'attachments', items: [{ id: uid(), name: '', url: '' }] };
+    case 'button':
+      return { type: 'button', title: '', href: '' };
     case 'section':
       return { type: 'section', section: createSectionNode() };
   }
@@ -596,6 +600,28 @@ const SectionRowEditor = ({
         </div>
       </div>
 
+      {!row.right ? (
+        <div className="admin-field">
+          <span className="admin-field__label">Одна картинка</span>
+          <select
+            className="admin-select"
+            title="Положение единственной картинки"
+            value={row.singleAlign ?? ''}
+            onChange={(event) => {
+              const next = event.target.value;
+              update({
+                singleAlign:
+                  next === 'center' || next === 'right' ? next : undefined,
+              });
+            }}
+          >
+            <option value="">Слева (по умолчанию)</option>
+            <option value="center">По центру</option>
+            <option value="right">Справа</option>
+          </select>
+        </div>
+      ) : null}
+
       <TextArea
         value={row.text ?? ''}
         onChange={(value) => update({ text: value, textHtml: undefined })}
@@ -777,6 +803,27 @@ const SectionContentItemEditor = ({
           onChange={(href) => onChange({ ...block, href })}
           placeholder="Ссылка при клике (необязательно)"
         />
+      </>
+    ) : null}
+
+    {block.type === 'button' ? (
+      <>
+        <TextInput
+          value={block.title}
+          onChange={(title) => onChange({ ...block, title })}
+          placeholder="Надпись на кнопке"
+        />
+        <TextInput
+          type="url"
+          value={block.href}
+          onChange={(href) => onChange({ ...block, href })}
+          placeholder="Ссылка: https://… или #раздел/якорь"
+        />
+        <p className="admin-hint">
+          Кнопка выглядит как строка раздела, но не раскрывается, а ведёт по
+          ссылке. Внутренние ссылки вида #страница/якорь открывают нужный
+          раздел приложения.
+        </p>
       </>
     ) : null}
 

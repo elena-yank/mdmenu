@@ -85,7 +85,8 @@ export interface SectionImage {
 
 /**
  * Строка таблицы: до двух изображений в ряд и текст под ними.
- * Если `right` не задано, изображение слева занимает одну колонку.
+ * Если `right` не задано, изображение слева занимает одну колонку;
+ * его положение можно изменить через `singleAlign`.
  */
 export interface SectionRow {
   id: string;
@@ -96,6 +97,13 @@ export interface SectionRow {
   textHtml?: string;
   /** Оформление текста строки (например, выравнивание). */
   style?: BlockStyle;
+  /**
+   * Положение единственной картинки, когда правая колонка пуста:
+   * `center` — по центру строки, `right` — по правому краю. Если значение
+   * не задано, картинка остаётся в левой ячейке (как раньше). Когда задано
+   * `right`, свойство не действует.
+   */
+  singleAlign?: 'center' | 'right';
 }
 
 /**
@@ -146,6 +154,19 @@ export type SectionContent =
   | { type: 'table'; rows: SectionRow[] }
   /** Список прикреплённых файлов как отдельный элемент в общем потоке. */
   | { type: 'attachments'; items: Attachment[] }
+  /**
+   * Кнопка-ссылка: выглядит как строка раздела (та же плашка), но не
+   * раскрывается, а ведёт по ссылке. `href` — внешний адрес (`https://…`)
+   * или внутренняя ссылка на раздел приложения (`#страница/якорь`).
+   */
+  | {
+      type: 'button';
+      title: string;
+      /** HTML-вариант надписи с форматированием (необязательно). */
+      titleHtml?: string;
+      href: string;
+      style?: BlockStyle;
+    }
   /** Вложенный подраздел — тоже элемент общего потока, а не отдельный блок. */
   | { type: 'section'; section: SectionNode };
 
@@ -216,7 +237,17 @@ export type ModalBlock =
   /** Список прикреплённых файлов. */
   | { type: 'attachments'; items: Attachment[]; style?: BlockStyle }
   /** Вложенный список разделов с раскрывающимися подразделами. */
-  | { type: 'sections'; items: SectionNode[]; style?: BlockStyle };
+  | { type: 'sections'; items: SectionNode[]; style?: BlockStyle }
+  /**
+   * Кнопка-ссылка, оформленная как строка раздела: не раскрывается, а ведёт
+   * по ссылке. `href` — внешний адрес или внутренняя ссылка (`#страница/якорь`).
+   */
+  | {
+      type: 'button';
+      title: string;
+      href: string;
+      style?: BlockStyle;
+    };
 
 interface MenuItemBase {
   /** Уникальный id плитки */

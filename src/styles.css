@@ -658,6 +658,21 @@ a.modal-contact__value:hover {
   transform: translateY(-50%) rotate(90deg);
 }
 
+/* Кнопка-ссылка в списке разделов: та же плашка, что и у раздела, но она
+   не раскрывается, а ведёт по ссылке. Стрелка подсказывает тип перехода:
+   `→` — внутренняя ссылка, `↗` — внешняя (открывается в новой вкладке). */
+.modal-section__summary--link {
+  text-decoration: none;
+}
+
+.modal-section__summary--link::before {
+  content: '→';
+}
+
+.modal-section__summary--external::before {
+  content: '↗';
+}
+
 .modal-section__body {
   display: flex;
   flex-direction: column;
@@ -778,6 +793,26 @@ a.modal-contact__value:hover {
   padding: 12px;
   border-radius: 12px;
   background: var(--vkui--color_background_content);
+}
+
+/*
+ * Строка с одной картинкой: по умолчанию она остаётся в левой ячейке, но её
+ * можно выровнять по центру или по правому краю. Ячейка тогда растягивается
+ * на всю ширину строки, а картинка сохраняет прежний размер (половину
+ * ширины), чтобы не увеличиваться при центрировании.
+ */
+.modal-section__row--single-center .modal-section__cell,
+.modal-section__row--single-right .modal-section__cell {
+  grid-column: 1 / -1;
+  width: calc(50% - 6px);
+}
+
+.modal-section__row--single-center .modal-section__cell {
+  justify-self: center;
+}
+
+.modal-section__row--single-right .modal-section__cell {
+  justify-self: end;
 }
 
 .modal-section__cell {
@@ -1363,6 +1398,19 @@ a.modal-contact__value:hover {
 .admin-rte__area th {
   background: #f1f4f8;
   font-weight: 700;
+}
+
+/*
+ * Строка таблицы с одной картинкой в визуальном редакторе: отражаем
+ * выравнивание, заданное в структурном редакторе, чтобы картинка на
+ * предпросмотре тоже стояла по центру или справа.
+ */
+.admin-rte__area .section-row--single-center {
+  text-align: center;
+}
+
+.admin-rte__area .section-row--single-right {
+  text-align: right;
 }
 
 .admin-rte__area:focus {

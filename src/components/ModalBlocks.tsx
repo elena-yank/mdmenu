@@ -13,6 +13,7 @@ import type {
   SectionContent,
   SectionImage,
   SectionNode,
+  SectionRow,
 } from '../data/menu';
 import { sanitizeHtml } from '../data/html';
 import { parseSectionTarget } from '../widget';
@@ -125,6 +126,82 @@ const SectionImageView = ({ image }: { image: SectionImage }) => {
         </figcaption>
       ) : null}
     </figure>
+  );
+};
+
+/**
+ * Кнопка-ссылка: визуально та же строка, что и заголовок раздела
+ * (`.modal-section__summary`), но не раскрывается, а ведёт по ссылке.
+ * Внутренние ссылки (`#…`) открываются в приложении, внешние — в новой
+ * вкладке.
+ */
+const SectionButtonView = ({
+  title,
+  titleHtml,
+  href,
+  style,
+}: {
+  title: string;
+  titleHtml?: string;
+  href: string;
+  style?: BlockStyle;
+}) => {
+  const internal = href.startsWith('#');
+  return (
+    <div className="modal-section" style={styleToCss(style)}>
+      <a
+        className={
+          'modal-section__summary modal-section__summary--link' +
+          (internal ? '' : ' modal-section__summary--external')
+        }
+        href={href || undefined}
+        {...(internal ? {} : { target: '_blank', rel: 'noreferrer' })}
+      >
+        {titleHtml ? (
+          <span
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(titleHtml) }}
+          />
+        ) : (
+          title || 'Кнопка'
+        )}
+      </a>
+    </div>
+  );
+};
+
+/**
+ * Строка таблицы с картинками: одно или два изображения в ряд и текст под
+ * ними. Если картинка одна, её можно выровнять по центру или по правому
+ * краю — тогда ячейка занимает всю ширину, а картинка сохраняет прежний
+ * размер и не растягивается.
+ */
+const SectionRowView = ({ row }: { row: SectionRow }) => {
+  const singleAlign = row.right ? undefined : row.singleAlign;
+  return (
+    <div
+      className={
+        'modal-section__row' +
+        (singleAlign ? ` modal-section__row--single-${singleAlign}` : '')
+      }
+    >
+      <SectionImageView image={row.left} />
+      {row.right ? (
+        <SectionImageView image={row.right} />
+      ) : singleAlign ? null : (
+        <div className="modal-section__cell modal-section__cell--empty" />
+      )}
+      {row.textHtml ? (
+        <div
+          className="modal-section__rowtext"
+          style={styleToCss(row.style)}
+          dangerouslySetInnerHTML={{ __html: sanitizeHtml(row.textHtml) }}
+        />
+      ) : row.text ? (
+        <div className="modal-section__rowtext" style={styleToCss(row.style)}>
+          {row.text}
+        </div>
+      ) : null}
+    </div>
   );
 };
 
@@ -277,35 +354,22 @@ const SectionContentView = ({
           return (
             <div key={index} className="modal-section__table">
               {block.rows.map((row) => (
-                <div key={row.id} className="modal-section__row">
-                  <SectionImageView image={row.left} />
-                  {row.right ? (
-                    <SectionImageView image={row.right} />
-                  ) : (
-                    <div className="modal-section__cell modal-section__cell--empty" />
-                  )}
-                  {row.textHtml ? (
-                    <div
-                      className="modal-section__rowtext"
-                      style={styleToCss(row.style)}
-                      dangerouslySetInnerHTML={{
-                        __html: sanitizeHtml(row.textHtml),
-                      }}
-                    />
-                  ) : row.text ? (
-                    <div
-                      className="modal-section__rowtext"
-                      style={styleToCss(row.style)}
-                    >
-                      {row.text}
-                    </div>
-                  ) : null}
-                </div>
+                <SectionRowView key={row.id} row={row} />
               ))}
             </div>
           );
         case 'attachments':
           return <AttachmentsView key={index} items={block.items} />;
+        case 'button':
+          return (
+            <SectionButtonView
+              key={index}
+              title={block.title}
+              titleHtml={block.titleHtml}
+              href={block.href}
+              style={block.style}
+            />
+          );
         case 'section':
           return (
             <SectionView key={index} node={block.section} depth={depth + 1} />
@@ -396,30 +460,7 @@ const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
               {node.rows && node.rows.length > 0 ? (
                 <div className="modal-section__table">
                   {node.rows.map((row) => (
-                    <div key={row.id} className="modal-section__row">
-                      <SectionImageView image={row.left} />
-                      {row.right ? (
-                        <SectionImageView image={row.right} />
-                      ) : (
-                        <div className="modal-section__cell modal-section__cell--empty" />
-                      )}
-                      {row.textHtml ? (
-                        <div
-                          className="modal-section__rowtext"
-                          style={styleToCss(row.style)}
-                          dangerouslySetInnerHTML={{
-                            __html: sanitizeHtml(row.textHtml),
-                          }}
-                        />
-                      ) : row.text ? (
-                        <div
-                          className="modal-section__rowtext"
-                          style={styleToCss(row.style)}
-                        >
-                          {row.text}
-                        </div>
-                      ) : null}
-                    </div>
+                    <SectionRowView key={row.id} row={row} />
                   ))}
                 </div>
               ) : null}
@@ -674,6 +715,12 @@ export const ModalBlocks = ({
                   depth={0}
                 />
               ))}
+            </div>
+          );
+        case 'button':
+          return (
+            <div key={index} className="modal-sections" style={css}>
+              <SectionButtonView title={block.title} href={block.href} />
             </div>
           );
         default:

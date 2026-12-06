@@ -34,6 +34,7 @@ export const BLOCK_LABELS: Record<ModalBlock['type'], string> = {
   contacts: 'Контакты',
   staff: 'Карточки сотрудников',
   attachments: 'Прикреплённые файлы',
+  button: 'Кнопка-ссылка',
   sections: 'Разделы (вложенный список)',
 };
 
@@ -74,6 +75,8 @@ export const createBlock = (type: ModalBlock['type']): ModalBlock => {
       return { type, items: [createStaffCard()] };
     case 'attachments':
       return { type, items: [createAttachment()] };
+    case 'button':
+      return { type, title: '', href: '' };
     case 'sections':
       return { type, items: [createSectionNode('Новый раздел')] };
   }
@@ -623,6 +626,36 @@ const BlockFields = ({
             items={block.items}
             onChange={(items) => onChange({ ...block, items })}
           />
+          <StyleControls
+            style={block.style}
+            onChange={(style) => onChange({ ...block, style })}
+          />
+        </>
+      );
+
+    case 'button':
+      return (
+        <>
+          <Field label="Надпись на кнопке">
+            <TextInput
+              value={block.title}
+              onChange={(title) => onChange({ ...block, title })}
+              placeholder="Например: Перейти в сообщество"
+            />
+          </Field>
+          <Field label="Ссылка">
+            <TextInput
+              type="url"
+              value={block.href}
+              onChange={(href) => onChange({ ...block, href })}
+              placeholder="https://… или #страница/якорь"
+            />
+          </Field>
+          <p className="admin-hint">
+            Кнопка выглядит как строка раздела, но не раскрывается, а ведёт по
+            ссылке. Внутренние ссылки вида #страница/якорь открывают нужный
+            раздел приложения.
+          </p>
           <StyleControls
             style={block.style}
             onChange={(style) => onChange({ ...block, style })}
