@@ -81,6 +81,8 @@ export interface SectionImage {
   caption?: string;
   /** Ссылка, открывающаяся по клику на изображение. */
   href?: string;
+  /** Ссылка, открывающаяся по клику на саму подпись. */
+  captionHref?: string;
 }
 
 /**
@@ -95,6 +97,8 @@ export interface SectionRow {
   text?: string;
   /** HTML-вариант текста с форматированием из визуального редактора. */
   textHtml?: string;
+  /** Ссылка, открывающаяся по клику на текст под изображениями. */
+  textHref?: string;
   /** Оформление текста строки (например, выравнивание). */
   style?: BlockStyle;
   /**

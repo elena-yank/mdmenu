@@ -538,15 +538,22 @@ const SectionRowEditor = ({
             onChange={(value) => updateLeft({ alt: value })}
             placeholder="Alt-текст"
           />
-          <TextInput
+          <TextArea
             value={row.left.caption ?? ''}
             onChange={(value) => updateLeft({ caption: value })}
-            placeholder="Подпись под картинкой"
+            placeholder="Подпись под картинкой (можно в две строки)"
+            rows={2}
+          />
+          <TextInput
+            value={row.left.captionHref ?? ''}
+            onChange={(value) => updateLeft({ captionHref: value })}
+            placeholder="Ссылка в подписи (необязательно)"
+            type="url"
           />
           <TextInput
             value={row.left.href ?? ''}
             onChange={(value) => updateLeft({ href: value })}
-            placeholder="Ссылка при клике (необязательно)"
+            placeholder="Ссылка при клике на картинку (необязательно)"
             type="url"
           />
         </div>
@@ -576,15 +583,22 @@ const SectionRowEditor = ({
                 onChange={(value) => updateRight({ alt: value })}
                 placeholder="Alt-текст"
               />
-              <TextInput
+              <TextArea
                 value={row.right.caption ?? ''}
                 onChange={(value) => updateRight({ caption: value })}
-                placeholder="Подпись под картинкой"
+                placeholder="Подпись под картинкой (можно в две строки)"
+                rows={2}
+              />
+              <TextInput
+                value={row.right.captionHref ?? ''}
+                onChange={(value) => updateRight({ captionHref: value })}
+                placeholder="Ссылка в подписи (необязательно)"
+                type="url"
               />
               <TextInput
                 value={row.right.href ?? ''}
                 onChange={(value) => updateRight({ href: value })}
-                placeholder="Ссылка при клике (необязательно)"
+                placeholder="Ссылка при клике на картинку (необязательно)"
                 type="url"
               />
             </>
@@ -626,6 +640,12 @@ const SectionRowEditor = ({
         value={row.text ?? ''}
         onChange={(value) => update({ text: value, textHtml: undefined })}
         placeholder="Текст под изображениями (на всю ширину таблицы)"
+      />
+      <TextInput
+        value={row.textHref ?? ''}
+        onChange={(value) => update({ textHref: value })}
+        placeholder="Ссылка для текста под изображениями (необязательно)"
+        type="url"
       />
       <AlignField
         value={row.style?.textAlign}

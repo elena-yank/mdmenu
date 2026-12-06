@@ -400,14 +400,21 @@ const imageToHtml = (
   alt: string | undefined,
   caption?: string,
   href?: string,
+  captionHref?: string,
   style?: BlockStyle,
 ): string => {
   const img = `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt ?? '')}">`;
   const linked = href
     ? `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer">${img}</a>`
     : img;
-  const captionHtml = caption
-    ? `<figcaption>${escapeHtml(caption)}</figcaption>`
+  // Подпись может быть в несколько строк, а также сама быть ссылкой.
+  const captionText = caption ? multilineToHtml(caption) : '';
+  const captionHtml = captionText
+    ? `<figcaption>${
+        captionHref
+          ? `<a href="${escapeHtml(captionHref)}" target="_blank" rel="noreferrer">${captionText}</a>`
+          : captionText
+      }</figcaption>`
     : '';
   return `<figure class="modal-image"${styleAttr(style)}>${linked}${captionHtml}</figure>`;
 };
@@ -451,7 +458,13 @@ const sectionCellToHtml = (image: SectionImage): string => {
   if (!image.src) {
     return '';
   }
-  return imageToHtml(image.src, image.alt, image.caption, image.href);
+  return imageToHtml(
+    image.src,
+    image.alt,
+    image.caption,
+    image.href,
+    image.captionHref,
+  );
 };
 
 /**
@@ -476,7 +489,15 @@ const sectionRowsToHtml = (rows: SectionRow[]): string =>
       const cells = `${sectionCellToHtml(row.left)}${row.right ? sectionCellToHtml(row.right) : ''}`;
       const rowText =
         row.textHtml ?? (row.text ? multilineToHtml(row.text) : '');
-      const text = rowText ? `<p${styleAttr(row.style)}>${rowText}</p>` : '';
+      // Текст под изображениями может сам быть ссылкой (если внутри уже
+      // нет собственных ссылок из визуального редактора).
+      const linkedText =
+        row.textHref && rowText && !/<a[\s>]/i.test(rowText)
+          ? `<a href="${escapeHtml(row.textHref)}" target="_blank" rel="noreferrer">${rowText}</a>`
+          : rowText;
+      const text = linkedText
+        ? `<p${styleAttr(row.style)}>${linkedText}</p>`
+        : '';
       const cls = singleRowClass(row);
       return `<div${cls ? ` class="${cls}"` : ''}>${cells}${text}</div>`;
     })
@@ -595,6 +616,7 @@ const blockToHtml = (block: ModalBlock): string => {
         block.alt,
         block.caption,
         block.href,
+        undefined,
         block.style,
       );
     case 'note': {
@@ -737,11 +759,13 @@ const parseSectionImage = (figure: Element): SectionImage | null => {
   }
   const link = img.closest('a');
   const caption = figure.querySelector('figcaption');
+  const captionLink = caption?.querySelector('a');
   return {
     src: img.getAttribute('src') ?? '',
     alt: img.getAttribute('alt') ?? '',
     caption: textOf(caption) || undefined,
     href: link?.getAttribute('href') ?? undefined,
+    captionHref: captionLink?.getAttribute('href') ?? undefined,
   };
 };
 
@@ -1086,7 +1110,19 @@ const parseSection = (details: Element): SectionNode => {
         if (text) {
           row.text = text;
         }
-        if (textElement && hasInlineMarkup(textElement)) {
+        // Если весь текст обёрнут в одну ссылку — это ссылка текста строки.
+        const rowLink =
+          textElement &&
+          textElement.children.length === 1 &&
+          textElement.children[0].tagName.toLowerCase() === 'a'
+            ? (textElement.children[0] as Element)
+            : null;
+        if (rowLink) {
+          row.textHref = rowLink.getAttribute('href') ?? undefined;
+          if (hasInlineMarkup(rowLink)) {
+            row.textHtml = rowLink.innerHTML;
+          }
+        } else if (textElement && hasInlineMarkup(textElement)) {
           row.textHtml = textElement.innerHTML;
         }
         const textStyle = textElement ? readStyle(textElement) : undefined;

@@ -122,7 +122,19 @@ const SectionImageView = ({ image }: { image: SectionImage }) => {
       )}
       {image.caption ? (
         <figcaption className="modal-section__caption">
-          {image.caption}
+          {image.captionHref ? (
+            <a
+              className="modal-section__caption-link"
+              href={image.captionHref}
+              {...(image.captionHref.startsWith('#')
+                ? {}
+                : { target: '_blank', rel: 'noreferrer' })}
+            >
+              {image.caption}
+            </a>
+          ) : (
+            image.caption
+          )}
         </figcaption>
       ) : null}
     </figure>
@@ -198,7 +210,19 @@ const SectionRowView = ({ row }: { row: SectionRow }) => {
         />
       ) : row.text ? (
         <div className="modal-section__rowtext" style={styleToCss(row.style)}>
-          {row.text}
+          {row.textHref ? (
+            <a
+              className="modal-section__rowtext-link"
+              href={row.textHref}
+              {...(row.textHref.startsWith('#')
+                ? {}
+                : { target: '_blank', rel: 'noreferrer' })}
+            >
+              {row.text}
+            </a>
+          ) : (
+            row.text
+          )}
         </div>
       ) : null}
     </div>

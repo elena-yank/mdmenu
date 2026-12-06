@@ -680,6 +680,7 @@ export const App = () => {
               </PanelHeaderButton>
             ) : null}
             <PanelHeaderButton
+              className="menu-header__widget"
               aria-label="Установить виджет в сообщество"
               disabled={installing}
               onClick={() => void handleInstallWidget()}

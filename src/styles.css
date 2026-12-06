@@ -7,6 +7,14 @@
   min-height: 100dvh;
 }
 
+/*
+ * Кнопка установки виджета скрыта от посетителей: она остаётся в шапке
+ * и по-прежнему кликабельна, но визуально её не видно (opacity: 0).
+ */
+.menu-header__widget {
+  opacity: 0;
+}
+
 /* ---------- Окна разделов ---------- */
 
 /*
@@ -661,7 +669,9 @@ a.modal-contact__value:hover {
 /* Кнопка-ссылка в списке разделов: та же плашка, что и у раздела, но она
    не раскрывается, а ведёт по ссылке. Стрелка подсказывает тип перехода:
    `→` — внутренняя ссылка, `↗` — внешняя (открывается в новой вкладке). */
-.modal-section__summary--link {
+.modal-section__summary.modal-section__summary--link {
+  /* Перебиваем стиль ссылки: надпись должна быть как у строки раздела. */
+  color: var(--vkui--color_text_primary);
   text-decoration: none;
 }
 
@@ -844,6 +854,19 @@ a.modal-contact__value:hover {
 .modal-section__caption {
   color: var(--vkui--color_text_secondary);
   font-size: 13px;
+  white-space: pre-line;
+}
+
+/* Ссылки в подписи под картинкой и в тексте под изображениями. */
+.modal-section__caption-link,
+.modal-section__rowtext-link {
+  color: var(--vkui--color_text_link);
+  text-decoration: none;
+}
+
+.modal-section__caption-link:hover,
+.modal-section__rowtext-link:hover {
+  text-decoration: underline;
 }
 
 .modal-section__rowtext {
