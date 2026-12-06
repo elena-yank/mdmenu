@@ -2,7 +2,7 @@
  * Сервер мини-приложения.
  *
  * Делает две вещи:
- *  1. раздаёт собранную статику из `dist` по подпути `/schoolmenu/`;
+ *  1. раздаёт собранную статику из `dist` по подпути `/mdmenu/`;
  *  2. хранит опубликованное содержимое (`content` + `links`) в PostgreSQL
  *     (если задан `DATABASE_URL`) или в JSON-файле, и отдаёт его всем
  *     клиентам (включая WebView ВКонтакте).
@@ -14,7 +14,7 @@
  *
  * Переменные окружения:
  *  - PORT          — порт (по умолчанию 8080);
- *  - BASE_PATH     — подпуть приложения (по умолчанию `/schoolmenu`);
+ *  - BASE_PATH     — подпуть приложения (по умолчанию `/mdmenu`);
  *  - STATIC_DIR    — папка со сборкой (по умолчанию `./dist`);
  *  - DATA_DIR      — папка с данными (по умолчанию `./data`);
  *  - DATABASE_URL  — строка подключения PostgreSQL, например
@@ -48,7 +48,7 @@ import { gzipSync } from 'node:zlib';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8080);
-const BASE_PATH = (process.env.BASE_PATH ?? '/schoolmenu').replace(/\/+$/, '');
+const BASE_PATH = (process.env.BASE_PATH ?? '/mdmenu').replace(/\/+$/, '');
 const STATIC_DIR = resolve(process.env.STATIC_DIR || join(ROOT, 'dist'));
 const DATA_DIR = resolve(process.env.DATA_DIR || join(ROOT, 'data'));
 const DATA_FILE = join(DATA_DIR, 'content.json');

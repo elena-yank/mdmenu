@@ -14,17 +14,17 @@
 #  Переменные (все необязательные):
 #    IMAGE            — имя образа (по умолчанию quidditch-schoolmenu)
 #    CONTAINER_NAME   — имя контейнера (по умолчанию quidditch-schoolmenu)
-#    PORT             — порт внутри контейнера (по умолчанию 8088)
+#    PORT             — порт внутри контейнера (по умолчанию 8089)
 #    DATA_VOLUME      — имя тома с данными (по умолчанию schoolmenu-data)
 #    DATABASE_URL     — строка подключения PostgreSQL (можно пустую)
 #    DATA_DIR_HOST    — если задана, вместо тома монтируется папка хоста
-#                       (например /opt/schoolmenu/data — удобно для бэкапов)
+#                       (например /opt/mdmenu/data — удобно для бэкапов)
 # ============================================================================
 set -eu
 
 IMAGE="${IMAGE:-quidditch-schoolmenu}"
 CONTAINER_NAME="${CONTAINER_NAME:-quidditch-schoolmenu}"
-PORT="${PORT:-8088}"
+PORT="${PORT:-8089}"
 DATA_VOLUME="${DATA_VOLUME:-schoolmenu-data}"
 DATABASE_URL="${DATABASE_URL:-}"
 DATA_DIR_HOST="${DATA_DIR_HOST:-}"
@@ -57,6 +57,6 @@ echo "Контейнер ${CONTAINER_NAME} запущен (порт ${PORT})."
 echo "Данные: ${STORAGE_LABEL} -> /app/data"
 echo
 echo "Проверка API:"
-echo "  curl -s http://127.0.0.1:${PORT}/schoolmenu/api/content | head -c 300"
+echo "  curl -s http://127.0.0.1:${PORT}/mdmenu/api/content | head -c 300"
 echo "В ответе должно быть \"storage\":\"postgres\" или \"file\","
 echo "а \"persistent\":true — значит правки переживут пересоздание контейнера."

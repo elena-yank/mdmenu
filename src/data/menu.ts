@@ -320,7 +320,7 @@ const HELLO_BLOCKS: ModalBlock[] = [{ type: 'text', value: 'привет мир'
  *
  * Все пять разделов — редактируемые страницы (`kind: 'modal'`). Их текст,
  * разделы и подразделы со скрывающимися списками настраиваются в админке
- * `/schoolmenu/admin/content/edit`. Значения ниже — только стартовые.
+ * `/mdmenu/admin/content/edit`. Значения ниже — только стартовые.
  */
 export const MENU_ITEMS: MenuItem[] = [
   {

@@ -66,7 +66,7 @@
 - **мобильные клиенты** — прямая `https://vk.com/app<app_id>#<раздел>`: только эту форму
   клиент гарантированно распознаёт как deep link мини-приложения. Ссылку `_-<group>`
   мобильный VK может обработать как обычную страницу сообщества и открыть во встроенном
-  браузере — тогда вместо приложения виден URL сайта (`https://<домен>/schoolmenu`).
+  браузере — тогда вместо приложения виден URL сайта (`https://<домен>/mdmenu`).
 
 Домен должен быть именно `vk.com`: мобильные клиенты VK распознают `vk.com/app...` как
 deep link и запускают мини-приложение, а `vk.ru/app...` считают обычной веб-страницей и
@@ -95,7 +95,7 @@ deep link и запускают мини-приложение, а `vk.ru/app...`
 **1. Приложение ещё не прошло модерацию (главная причина).** Пока мини-приложение не
 одобрено, мобильный клиент VK — особенно на iOS — открывает его не в WebView, а как
 веб-страницу мобильной версии сайта: через `away.php` во встроенном браузере. Поэтому
-на телефоне виден адрес `https://quidditch.aurorhq.ru/schoolmenu`, а в браузере с
+на телефоне виден адрес `https://quidditch.aurorhq.ru/mdmenu`, а в браузере с
 включённой мобильной версией сайта (iframe на `m.vk.ru`) всё работает правильно.
 Чтобы приложение открывалось прямо в VK:
 
@@ -240,7 +240,7 @@ VK_RATING_GROUP_ID=123456789
 Если рабочего токена нет, «Обновить виджет» попробует посчитать рейтинг
 **прямо в браузере администратора** через ВКонтакте
 ([`src/data/ratingCompute.ts`](src/data/ratingCompute.ts)) и отправит на сервер
-готовый снимок (`POST /schoolmenu/api/rating/snapshot`). Вызовы VK API при этом
+готовый снимок (`POST /mdmenu/api/rating/snapshot`). Вызовы VK API при этом
 идут через `VKWebAppCallAPIMethod`, а не напрямую: прямой `fetch` к
 `api.vk.com` из мини-приложения блокируется CORS (`Failed to fetch`), потому что
 VK отдаёт `Access-Control-Allow-Origin` только своим доменам. Браузерный расчёт
@@ -251,16 +251,16 @@ VK отдаёт `Access-Control-Allow-Origin` только своим домен
 
 ## Запуск
 
-Приложение опубликовано по адресу **https://quidditch.aurorhq.ru/schoolmenu/** —
-поэтому в [`vite.config.ts`](vite.config.ts) задан `base: '/schoolmenu/'`, и локально
+Приложение опубликовано по адресу **https://quidditch.aurorhq.ru/mdmenu/** —
+поэтому в [`vite.config.ts`](vite.config.ts) задан `base: '/mdmenu/'`, и локально
 оно тоже открывается по подпути.
 
 ```bash
 npm install
 npm run server   # API содержимого на http://localhost:8080 (нужен для сохранения из админки)
-npm run dev      # http://localhost:5173/schoolmenu/ (Vite проксирует /schoolmenu/api → :8080)
+npm run dev      # http://localhost:5173/mdmenu/ (Vite проксирует /mdmenu/api → :8080)
 npm run build    # проверка типов + production-сборка в dist/
-npm run preview  # локальный предпросмотр сборки: http://localhost:4173/schoolmenu/
+npm run preview  # локальный предпросмотр сборки: http://localhost:4173/mdmenu/
 ```
 
 > Без запущенного `npm run server` приложение работает на локальном кеше
@@ -274,16 +274,16 @@ npm run preview  # локальный предпросмотр сборки: htt
 
 В проекте есть multi-stage [`Dockerfile`](Dockerfile): статика собирается на `node:20-alpine`,
 а в контейнере её раздаёт небольшой сервер [`server/index.mjs`](server/index.mjs) по подпути
-`/schoolmenu/`. Он же хранит опубликованное содержимое админки — без этого правки
+`/mdmenu/`. Он же хранит опубликованное содержимое админки — без этого правки
 оставались бы в `localStorage` одного браузера и не попадали в приложение ВК.
 
 ```bash
-# сборка и запуск (контейнер слушает http://127.0.0.1:8088/schoolmenu/)
+# сборка и запуск (контейнер слушает http://127.0.0.1:8089/mdmenu/)
 docker compose up -d --build
 
 # или без compose
 docker build -t quidditch-schoolmenu .
-docker run -d -p 127.0.0.1:8088:80 -v schoolmenu-data:/app/data \
+docker run -d -p 127.0.0.1:8089:80 -v schoolmenu-data:/app/data \
   -e DATABASE_URL="postgresql://postgres:password@host.docker.internal:5432/schoolmenu" \
   --add-host host.docker.internal:host-gateway \
   --name quidditch-schoolmenu quidditch-schoolmenu
@@ -306,7 +306,7 @@ sudo docker rm -f schoolmenu-container
 sudo docker run -d --restart=always \
   --name schoolmenu-container \
   --network=host \
-  -e PORT=8088 \
+  -e PORT=8089 \
   -e DATABASE_URL="postgresql://postgres:password@localhost:5432/schoolmenu" \
   -v schoolmenu-data:/app/data \
   schoolmenu
@@ -318,7 +318,7 @@ sudo docker run -d --restart=always \
 Проверить, что данные действительно переживут пересоздание контейнера:
 
 ```bash
-curl -s http://127.0.0.1:8088/schoolmenu/api/content | head -c 300
+curl -s http://127.0.0.1:8089/mdmenu/api/content | head -c 300
 ```
 
 В ответе должно быть `"persistent":true`. Если `false` — правки лежат в
@@ -334,24 +334,24 @@ curl -s http://127.0.0.1:8088/schoolmenu/api/content | head -c 300
 Проверка, что контейнер жив и отдаёт приложение:
 
 ```bash
-curl -I http://127.0.0.1:8088/schoolmenu/
-curl http://127.0.0.1:8088/schoolmenu/api/content
+curl -I http://127.0.0.1:8089/mdmenu/
+curl http://127.0.0.1:8089/mdmenu/api/content
 ```
 
 Что делает сервер:
 
-- `GET /schoolmenu/api/content` — отдаёт опубликованные `content` и `links` всем клиентам;
+- `GET /mdmenu/api/content` — отдаёт опубликованные `content` и `links` всем клиентам;
   ответ содержит `ETag`, поэтому повторный запрос без изменений получает `304` без тела;
-- `PUT /schoolmenu/api/content` — принимает правки админки; пароль проверяется на сервере
+- `PUT /mdmenu/api/content` — принимает правки админки; пароль проверяется на сервере
   по PBKDF2-хешу из [`admin-password.json`](admin-password.json);
-- `GET /schoolmenu/api/uploads` — список загруженных файлов для галереи (нужен пароль);
-- `POST /schoolmenu/api/uploads` — загрузка файла: байты в теле, тип в `Content-Type`,
+- `GET /mdmenu/api/uploads` — список загруженных файлов для галереи (нужен пароль);
+- `POST /mdmenu/api/uploads` — загрузка файла: байты в теле, тип в `Content-Type`,
   имя в `X-File-Name`; возвращает ссылку на файл;
-- `GET /schoolmenu/api/uploads/<id>` — отдаёт загруженный файл (кешируется надолго);
-- `DELETE /schoolmenu/api/uploads/<id>` — удаляет файл из галереи (нужен пароль);
-- `/schoolmenu` → редирект на `/schoolmenu/`;
-- SPA-фолбэк: любой «страничный» путь внутри `/schoolmenu/` отдаёт `index.html`;
-- `/schoolmenu/assets/*` кешируется на год (`immutable`), `index.html` — без кеша;
+- `GET /mdmenu/api/uploads/<id>` — отдаёт загруженный файл (кешируется надолго);
+- `DELETE /mdmenu/api/uploads/<id>` — удаляет файл из галереи (нужен пароль);
+- `/mdmenu` → редирект на `/mdmenu/`;
+- SPA-фолбэк: любой «страничный» путь внутри `/mdmenu/` отдаёт `index.html`;
+- `/mdmenu/assets/*` кешируется на год (`immutable`), `index.html` — без кеша;
 - `/healthz` — эндпоинт для healthcheck контейнера.
 
 ### Хранение в PostgreSQL
@@ -470,18 +470,18 @@ docker compose logs --tail=30 schoolmenu
 
 Наружу сайт отдаёт системный nginx (`/etc/nginx/sites-enabled/<имя-сайта>` на Debian/Ubuntu
 или `/etc/nginx/conf.d/<имя-сайта>.conf` на RHEL/CentOS). Он принимает HTTPS и проксирует
-`https://quidditch.aurorhq.ru/schoolmenu/` в контейнер на `http://127.0.0.1:8088/schoolmenu/`.
+`https://quidditch.aurorhq.ru/mdmenu/` в контейнер на `http://127.0.0.1:8089/mdmenu/`.
 
 Готовый блок для вставки **внутрь существующего `server { ... }`** этого сайта —
 в [`deploy/server-nginx.conf`](deploy/server-nginx.conf):
 
 ```nginx
-location = /schoolmenu {
-    return 301 /schoolmenu/;
+location = /mdmenu {
+    return 301 /mdmenu/;
 }
 
-location /schoolmenu/ {
-    proxy_pass http://127.0.0.1:8088;   # без слэша в конце!
+location /mdmenu/ {
+    proxy_pass http://127.0.0.1:8089;   # без слэша в конце!
     proxy_http_version 1.1;
     proxy_set_header Host              $host;
     proxy_set_header X-Real-IP         $remote_addr;
@@ -493,21 +493,21 @@ location /schoolmenu/ {
 
 Важные моменты:
 
-- `proxy_pass` указан **без завершающего слэша** — префикс `/schoolmenu/` не срезается,
+- `proxy_pass` указан **без завершающего слэша** — префикс `/mdmenu/` не срезается,
   потому что сборка Vite сделана под этот подпуть. Со слэшем получите 404 на ассетах.
-- Нужен именно `proxy_pass`, а не `return 302 http://localhost:8088/...`: редирект отправит
+- Нужен именно `proxy_pass`, а не `return 302 http://localhost:8089/...`: редирект отправит
   браузер пользователя на **его собственный** localhost, и сайт откроется только на самом сервере.
 - Применение: `sudo nginx -t && sudo systemctl reload nginx`.
 - Какой файл реально работает: `sudo nginx -T | less`.
 
 VK требует HTTPS, поэтому итоговая ссылка для мини-приложения —
-`https://quidditch.aurorhq.ru/schoolmenu/`.
+`https://quidditch.aurorhq.ru/mdmenu/`.
 
 ## Структура проекта
 
 ```
 server/
-  index.mjs             # статика + API содержимого (GET/PUT /schoolmenu/api/content)
+  index.mjs             # статика + API содержимого (GET/PUT /mdmenu/api/content)
 admin-password.json     # соль и PBKDF2-хеш пароля (общие для клиента и сервера)
 src/
   main.tsx              # провайдеры VKUI, тема, инициализация vk-bridge, синхронизация контента
@@ -577,8 +577,8 @@ scripts/
 
 ## Визуальный редактор содержимого
 
-Открывается по адресу **`/schoolmenu/admin/content/edit`** (локально —
-`http://localhost:5173/schoolmenu/admin/content/edit`). Сначала нужно ввести
+Открывается по адресу **`/mdmenu/admin/content/edit`** (локально —
+`http://localhost:5173/mdmenu/admin/content/edit`). Сначала нужно ввести
 пароль администратора, затем открывается редактор всех пяти страниц:
 **«Информация»**, **«Учебники»**, **«Локации»**,
 **«Новости»** и **«Персонажи»**, а также вкладка **«Настройки рейтинга»**.
@@ -633,7 +633,7 @@ node -e "const c=require('crypto');const pw=process.env.ADMIN_PASSWORD;const sal
 ### Где сохраняются правки
 
 При нажатии **«Сохранить»** содержимое публикуется на сервер
-(`PUT /schoolmenu/api/content`), поэтому изменения приходят во все клиенты —
+(`PUT /mdmenu/api/content`), поэтому изменения приходят во все клиенты —
 в браузер и в приложение ВК — без переустановки и без ручного импорта.
 Пароль администратора проверяется и на сервере, так что сохранить правки
 посторонний не сможет.

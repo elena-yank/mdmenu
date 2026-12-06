@@ -20,7 +20,7 @@ FROM node:20-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=80 \
-    BASE_PATH=/schoolmenu \
+    BASE_PATH=/mdmenu \
     STATIC_DIR=/app/dist \
     DATA_DIR=/app/data
 
@@ -29,7 +29,7 @@ ENV NODE_ENV=production \
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
-# Сборка Vite сделана с base: '/schoolmenu/' — сервер раздаёт её по этому подпути.
+# Сборка Vite сделана с base: '/mdmenu/' — сервер раздаёт её по этому подпути.
 COPY --from=build /app/dist ./dist
 COPY server ./server
 COPY admin-password.json ./admin-password.json

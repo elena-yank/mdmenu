@@ -41,7 +41,7 @@ const ADMIN_GROUP_ROLES = new Set(['admin', 'editor', 'moder']);
 
 /**
  * Админка содержимого открывается по адресу `<base>/admin/content/edit`
- * (в опубликованной версии — `/schoolmenu/admin/content/edit`).
+ * (в опубликованной версии — `/mdmenu/admin/content/edit`).
  */
 const ADMIN_CONTENT_SUFFIX = '/admin/content/edit';
 
