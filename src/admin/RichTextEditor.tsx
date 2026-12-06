@@ -17,6 +17,12 @@ interface RichTextEditorProps {
   placeholder?: string;
   /** Минимальная высота области редактирования в пикселях. */
   minHeight?: number;
+  /**
+   * Сокращённая панель инструментов: только базовое форматирование
+   * (жирный, курсив, подчёркнутый), ссылки, цвет и размер. Нужна для
+   * небольших полей — например, подписи под картинкой.
+   */
+  compact?: boolean;
 }
 
 const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32];
@@ -76,6 +82,7 @@ export const RichTextEditor = ({
   onChange,
   placeholder,
   minHeight = 320,
+  compact = false,
 }: RichTextEditorProps) => {
   const uploads = useUploads();
   const editorRef = useRef<HTMLDivElement | null>(null);
@@ -567,113 +574,121 @@ export const RichTextEditor = ({
           )}
         </div>
 
-        <div className="admin-rte__group">
-          {tool('H2', 'Заголовок', () => applyFormatBlock('h2'))}
-          {tool('H3', 'Подзаголовок', () => applyFormatBlock('h3'))}
-          {tool('¶', 'Обычный текст', () => applyFormatBlock('p'))}
-        </div>
+        {!compact ? (
+          <>
+            <div className="admin-rte__group">
+              {tool('H2', 'Заголовок', () => applyFormatBlock('h2'))}
+              {tool('H3', 'Подзаголовок', () => applyFormatBlock('h3'))}
+              {tool('¶', 'Обычный текст', () => applyFormatBlock('p'))}
+            </div>
 
-        <div className="admin-rte__group">
-          {tool('• Список', 'Маркированный список', () =>
-            applyList('insertUnorderedList'),
-          )}
-          {tool('1. Список', 'Нумерованный список', () =>
-            applyList('insertOrderedList'),
-          )}
-          {tool('▦ Таблица', 'Вставить текстовую таблицу', insertTable)}
-        </div>
+            <div className="admin-rte__group">
+              {tool('• Список', 'Маркированный список', () =>
+                applyList('insertUnorderedList'),
+              )}
+              {tool('1. Список', 'Нумерованный список', () =>
+                applyList('insertOrderedList'),
+              )}
+              {tool('▦ Таблица', 'Вставить текстовую таблицу', insertTable)}
+            </div>
+          </>
+        ) : null}
 
         <div className="admin-rte__group">
           {tool('🔗 Ссылка', 'Вставить ссылку', insertLink)}
           {tool('⛓ Убрать', 'Убрать ссылку', () => exec('unlink'))}
         </div>
 
-        <div className="admin-rte__group">
-          {tool(
-            'Слева',
-            'Выровнять текст по левому краю',
-            () => exec('justifyLeft'),
-          )}
-          {tool(
-            'По центру',
-            'Выровнять текст по центру',
-            () => exec('justifyCenter'),
-          )}
-          {tool(
-            'Справа',
-            'Выровнять текст по правому краю',
-            () => exec('justifyRight'),
-          )}
-        </div>
+        {!compact ? (
+          <div className="admin-rte__group">
+            {tool(
+              'Слева',
+              'Выровнять текст по левому краю',
+              () => exec('justifyLeft'),
+            )}
+            {tool(
+              'По центру',
+              'Выровнять текст по центру',
+              () => exec('justifyCenter'),
+            )}
+            {tool(
+              'Справа',
+              'Выровнять текст по правому краю',
+              () => exec('justifyRight'),
+            )}
+          </div>
+        ) : null}
 
-        <div className="admin-rte__group">
-          <label
-            className="admin-rte__btn"
-            title="Вставить картинку"
-            onMouseDown={(event) => event.preventDefault()}
-          >
-            🖼 Картинка
-            <input
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={async (event) => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                if (file) {
-                  // Картинка уходит в хранилище сервера, в HTML — ссылка.
-                  const uploaded = await uploadFile(file);
-                  insertImage(uploaded?.url ?? (await readFileAsDataUrl(file)));
+        {!compact ? (
+          <div className="admin-rte__group">
+            <label
+              className="admin-rte__btn"
+              title="Вставить картинку"
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              🖼 Картинка
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) {
+                    // Картинка уходит в хранилище сервера, в HTML — ссылка.
+                    const uploaded = await uploadFile(file);
+                    insertImage(uploaded?.url ?? (await readFileAsDataUrl(file)));
+                  }
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className="admin-rte__btn"
+              title="Вставить картинку по ссылке"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                const url = window.prompt(
+                  'Адрес картинки',
+                  'https://',
+                );
+                if (url) {
+                  insertImage(url);
                 }
               }}
-            />
-          </label>
-          <button
-            type="button"
-            className="admin-rte__btn"
-            title="Вставить картинку по ссылке"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              const url = window.prompt(
-                'Адрес картинки',
-                'https://',
-              );
-              if (url) {
-                insertImage(url);
-              }
-            }}
-          >
-            URL картинки
-          </button>
-          <select
-            className="admin-rte__select"
-            title="Картинка из галереи"
-            value=""
-            onChange={(event) => {
-              if (event.target.value) {
-                insertImage(event.target.value);
-              }
-            }}
-          >
-            <option value="">Галерея…</option>
-            {uploads.length > 0 ? (
-              <optgroup label="Загруженные на сервер">
-                {uploads.map((file) => (
-                  <option key={file.id} value={file.url}>
-                    {file.name}
+            >
+              URL картинки
+            </button>
+            <select
+              className="admin-rte__select"
+              title="Картинка из галереи"
+              value=""
+              onChange={(event) => {
+                if (event.target.value) {
+                  insertImage(event.target.value);
+                }
+              }}
+            >
+              <option value="">Галерея…</option>
+              {uploads.length > 0 ? (
+                <optgroup label="Загруженные на сервер">
+                  {uploads.map((file) => (
+                    <option key={file.id} value={file.url}>
+                      {file.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              <optgroup label="Готовые картинки">
+                {CONTENT_ASSETS.map((asset) => (
+                  <option key={asset.url} value={asset.url}>
+                    {asset.label}
                   </option>
                 ))}
               </optgroup>
-            ) : null}
-            <optgroup label="Готовые картинки">
-              {CONTENT_ASSETS.map((asset) => (
-                <option key={asset.url} value={asset.url}>
-                  {asset.label}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </div>
+            </select>
+          </div>
+        ) : null}
 
         <div className="admin-rte__group">
           <span className="admin-rte__label">Цвет</span>

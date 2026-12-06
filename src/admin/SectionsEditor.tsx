@@ -5,6 +5,7 @@ import type {
   SectionNode,
   SectionRow,
 } from '../data/menu';
+import { escapeHtml } from '../data/html';
 import {
   ImageField,
   TextArea,
@@ -12,6 +13,7 @@ import {
   uid,
 } from './AdminFields';
 import { AttachmentsEditor } from './AttachmentsEditor';
+import { RichTextEditor } from './RichTextEditor';
 
 export const createSectionNode = (title = ''): SectionNode => ({
   id: uid(),
@@ -31,6 +33,34 @@ const cloneSectionRow = (row: SectionRow): SectionRow => ({
   left: { ...row.left },
   right: row.right ? { ...row.right } : undefined,
 });
+
+/**
+ * HTML для визуального редактора: сохранённый HTML или экранированный
+ * обычный текст (переносы строк → `<br>`).
+ */
+const toEditorHtml = (text?: string, html?: string): string =>
+  html ?? (text ? escapeHtml(text).replace(/\n/g, '<br>') : '');
+
+/**
+ * Разбирает HTML из визуального редактора на HTML-вариант и обычный текст.
+ * Пустое содержимое (один `<br>` и т. п.) очищает оба поля, чтобы не
+ * накапливать мусор в сохранённых данных.
+ */
+const parseRichText = (html: string): { html?: string; text?: string } => {
+  if (typeof document === 'undefined') {
+    const text = html.trim();
+    return text ? { html, text } : {};
+  }
+  const container = document.createElement('div');
+  container.innerHTML = html;
+  container.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+  const text = (container.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim();
+  const hasMedia = Boolean(container.querySelector('img, hr, table, figure'));
+  if (!text && !hasMedia) {
+    return {};
+  }
+  return { html, text: text || undefined };
+};
 
 type TableContent = Extract<SectionContent, { type: 'table' }>;
 type AttachmentsContent = Extract<SectionContent, { type: 'attachments' }>;
@@ -538,16 +568,23 @@ const SectionRowEditor = ({
             onChange={(value) => updateLeft({ alt: value })}
             placeholder="Alt-текст"
           />
-          <TextArea
-            value={row.left.caption ?? ''}
-            onChange={(value) => updateLeft({ caption: value })}
-            placeholder="Подпись под картинкой (можно в две строки)"
-            rows={2}
-          />
+          <div className="admin-field">
+            <span className="admin-field__label">Подпись под картинкой</span>
+            <RichTextEditor
+              compact
+              minHeight={72}
+              value={toEditorHtml(row.left.caption, row.left.captionHtml)}
+              onChange={(html) => {
+                const rich = parseRichText(html);
+                updateLeft({ captionHtml: rich.html, caption: rich.text });
+              }}
+              placeholder="Подпись под картинкой"
+            />
+          </div>
           <TextInput
             value={row.left.captionHref ?? ''}
             onChange={(value) => updateLeft({ captionHref: value })}
-            placeholder="Ссылка в подписи (необязательно)"
+            placeholder="Ссылка на всю подпись (необязательно)"
             type="url"
           />
           <TextInput
@@ -583,16 +620,23 @@ const SectionRowEditor = ({
                 onChange={(value) => updateRight({ alt: value })}
                 placeholder="Alt-текст"
               />
-              <TextArea
-                value={row.right.caption ?? ''}
-                onChange={(value) => updateRight({ caption: value })}
-                placeholder="Подпись под картинкой (можно в две строки)"
-                rows={2}
-              />
+              <div className="admin-field">
+                <span className="admin-field__label">Подпись под картинкой</span>
+                <RichTextEditor
+                  compact
+                  minHeight={72}
+                  value={toEditorHtml(row.right.caption, row.right.captionHtml)}
+                  onChange={(html) => {
+                    const rich = parseRichText(html);
+                    updateRight({ captionHtml: rich.html, caption: rich.text });
+                  }}
+                  placeholder="Подпись под картинкой"
+                />
+              </div>
               <TextInput
                 value={row.right.captionHref ?? ''}
                 onChange={(value) => updateRight({ captionHref: value })}
-                placeholder="Ссылка в подписи (необязательно)"
+                placeholder="Ссылка на всю подпись (необязательно)"
                 type="url"
               />
               <TextInput
@@ -636,11 +680,20 @@ const SectionRowEditor = ({
         </div>
       ) : null}
 
-      <TextArea
-        value={row.text ?? ''}
-        onChange={(value) => update({ text: value, textHtml: undefined })}
-        placeholder="Текст под изображениями (на всю ширину таблицы)"
-      />
+      <div className="admin-field">
+        <span className="admin-field__label">
+          Текст под изображениями (на всю ширину таблицы)
+        </span>
+        <RichTextEditor
+          minHeight={140}
+          value={toEditorHtml(row.text, row.textHtml)}
+          onChange={(html) => {
+            const rich = parseRichText(html);
+            update({ textHtml: rich.html, text: rich.text });
+          }}
+          placeholder="Текст под изображениями"
+        />
+      </div>
       <TextInput
         value={row.textHref ?? ''}
         onChange={(value) => update({ textHref: value })}

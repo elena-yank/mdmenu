@@ -120,9 +120,31 @@ const SectionImageView = ({ image }: { image: SectionImage }) => {
       ) : (
         picture
       )}
-      {image.caption ? (
+      {image.caption || image.captionHtml ? (
         <figcaption className="modal-section__caption">
-          {image.captionHref ? (
+          {image.captionHtml ? (
+            image.captionHref && !/<a[\s>]/i.test(image.captionHtml) ? (
+              <a
+                className="modal-section__caption-link"
+                href={image.captionHref}
+                {...(image.captionHref.startsWith('#')
+                  ? {}
+                  : { target: '_blank', rel: 'noreferrer' })}
+              >
+                <span
+                  dangerouslySetInnerHTML={{
+                    __html: sanitizeHtml(image.captionHtml),
+                  }}
+                />
+              </a>
+            ) : (
+              <span
+                dangerouslySetInnerHTML={{
+                  __html: sanitizeHtml(image.captionHtml),
+                }}
+              />
+            )
+          ) : image.captionHref ? (
             <a
               className="modal-section__caption-link"
               href={image.captionHref}

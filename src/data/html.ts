@@ -401,22 +401,25 @@ const imageToHtml = (
   caption?: string,
   href?: string,
   captionHref?: string,
+  captionHtml?: string,
   style?: BlockStyle,
 ): string => {
   const img = `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt ?? '')}">`;
   const linked = href
     ? `<a href="${escapeHtml(href)}" target="_blank" rel="noreferrer">${img}</a>`
     : img;
-  // Подпись может быть в несколько строк, а также сама быть ссылкой.
-  const captionText = caption ? multilineToHtml(caption) : '';
-  const captionHtml = captionText
-    ? `<figcaption>${
-        captionHref
-          ? `<a href="${escapeHtml(captionHref)}" target="_blank" rel="noreferrer">${captionText}</a>`
-          : captionText
-      }</figcaption>`
+  // Подпись может быть в несколько строк, содержать форматирование из
+  // визуального редактора и сама быть ссылкой (если внутри нет своей ссылки).
+  const captionInner =
+    captionHtml ?? (caption ? multilineToHtml(caption) : '');
+  const captionMarkup =
+    captionInner && captionHref && !/<a[\s>]/i.test(captionInner)
+      ? `<a href="${escapeHtml(captionHref)}" target="_blank" rel="noreferrer">${captionInner}</a>`
+      : captionInner;
+  const figcaption = captionMarkup
+    ? `<figcaption>${captionMarkup}</figcaption>`
     : '';
-  return `<figure class="modal-image"${styleAttr(style)}>${linked}${captionHtml}</figure>`;
+  return `<figure class="modal-image"${styleAttr(style)}>${linked}${figcaption}</figure>`;
 };
 
 const attachmentsToHtml = (items: Attachment[]): string => {
@@ -464,6 +467,7 @@ const sectionCellToHtml = (image: SectionImage): string => {
     image.caption,
     image.href,
     image.captionHref,
+    image.captionHtml,
   );
 };
 
@@ -617,6 +621,7 @@ const blockToHtml = (block: ModalBlock): string => {
         block.caption,
         block.href,
         undefined,
+        undefined,
         block.style,
       );
     case 'note': {
@@ -760,13 +765,18 @@ const parseSectionImage = (figure: Element): SectionImage | null => {
   const link = img.closest('a');
   const caption = figure.querySelector('figcaption');
   const captionLink = caption?.querySelector('a');
-  return {
+  const image: SectionImage = {
     src: img.getAttribute('src') ?? '',
     alt: img.getAttribute('alt') ?? '',
     caption: textOf(caption) || undefined,
     href: link?.getAttribute('href') ?? undefined,
     captionHref: captionLink?.getAttribute('href') ?? undefined,
   };
+  // Форматирование подписи (жирный, цвет, ссылки) сохраняем как HTML.
+  if (caption && hasInlineMarkup(caption)) {
+    image.captionHtml = caption.innerHTML;
+  }
+  return image;
 };
 
 /** Кнопку-ссылку узнаём по классу, который проставляет `buttonToHtml`. */
