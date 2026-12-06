@@ -18,7 +18,7 @@
  *  - STATIC_DIR    — папка со сборкой (по умолчанию `./dist`);
  *  - DATA_DIR      — папка с данными (по умолчанию `./data`);
  *  - DATABASE_URL  — строка подключения PostgreSQL, например
- *                    `postgresql://postgres:password@localhost:5432/schoolmenu`.
+ *                    `postgresql://postgres:password@localhost:5432/mdmenu`.
  *                    Если задана — содержимое хранится в базе (и дублируется
  *                    в JSON-файл как зеркало). Если нет — только в файле;
  *  - DB_CONNECT_ATTEMPTS — сколько раз пробовать подключиться к базе

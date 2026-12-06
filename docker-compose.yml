@@ -24,9 +24,9 @@ services:
       #
       # ВАЖНО: внутри контейнера localhost — это сам контейнер, а не хост.
       # Если PostgreSQL запущен на хосте, используйте host.docker.internal:
-      #   DATABASE_URL=postgresql://postgres:password@host.docker.internal:5432/schoolmenu
+      #   DATABASE_URL=postgresql://postgres:password@host.docker.internal:5432/mdmenu
       # Если база поднята отдельным сервисом compose — используйте его имя:
-      #   DATABASE_URL=postgresql://postgres:password@db:5432/schoolmenu
+      #   DATABASE_URL=postgresql://postgres:password@db:5432/mdmenu
       DATABASE_URL: ${DATABASE_URL:-}
       DB_CONNECT_ATTEMPTS: ${DB_CONNECT_ATTEMPTS:-10}
       # Рейтинг сообщества: отдельный ключ сообщества и его id

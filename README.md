@@ -284,7 +284,7 @@ docker compose up -d --build
 # или без compose
 docker build -t quidditch-schoolmenu .
 docker run -d -p 127.0.0.1:8089:80 -v schoolmenu-data:/app/data \
-  -e DATABASE_URL="postgresql://postgres:password@host.docker.internal:5432/schoolmenu" \
+  -e DATABASE_URL="postgresql://postgres:password@host.docker.internal:5432/mdmenu" \
   --add-host host.docker.internal:host-gateway \
   --name quidditch-schoolmenu quidditch-schoolmenu
 ```
@@ -307,7 +307,7 @@ sudo docker run -d --restart=always \
   --name schoolmenu-container \
   --network=host \
   -e PORT=8089 \
-  -e DATABASE_URL="postgresql://postgres:password@localhost:5432/schoolmenu" \
+  -e DATABASE_URL="postgresql://postgres:password@localhost:5432/mdmenu" \
   -v schoolmenu-data:/app/data \
   schoolmenu
 ```
@@ -360,7 +360,7 @@ curl http://127.0.0.1:8089/mdmenu/api/content
 PostgreSQL. Режим включается переменной `DATABASE_URL`:
 
 ```dotenv
-DATABASE_URL=postgresql://postgres:password@localhost:5432/schoolmenu
+DATABASE_URL=postgresql://postgres:password@localhost:5432/mdmenu
 ```
 
 Внутри контейнера адрес `localhost` указывает на сам контейнер, а не на хост
@@ -373,7 +373,7 @@ DATABASE_URL=postgresql://postgres:password@localhost:5432/schoolmenu
 
 ```dotenv
 # .env рядом с docker-compose.yml (см. .env.example)
-DATABASE_URL=postgresql://postgres:password@host.docker.internal:5432/schoolmenu
+DATABASE_URL=postgresql://postgres:password@host.docker.internal:5432/mdmenu
 ```
 
 Запуск:
@@ -432,7 +432,7 @@ docker compose logs --tail=30 schoolmenu
    подключился. Проверьте:
 
    ```bash
-   sudo -u postgres psql -d schoolmenu \
+   sudo -u postgres psql -d mdmenu \
      -c "select updated_at, length(content::text) as bytes from app_content;"
    ```
 

@@ -70,5 +70,5 @@ done
 if [ "$found" = 0 ]; then
   echo "Томов с /app/data/content.json не найдено."
   echo "Проверьте также PostgreSQL:"
-  echo "  sudo -u postgres psql -d schoolmenu -c \"select updated_at, length(content::text) from app_content;\""
+  echo "  sudo -u postgres psql -d mdmenu -c \"select updated_at, length(content::text) from app_content;\""
 fi
