@@ -88,7 +88,7 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 // админка больше не просит токен. Переменная окружения VK_RATING_TOKEN
 // при необходимости перекрывает встроенный ключ.
 const DEFAULT_RATING_TOKEN =
-  'b44f0885b44f0885b44f0885cbb7094ed5bb44fb44f0885df40feb18bb6269ea8483e72';
+  '941f4ee0941f4ee0941f4ee0e997593e2d9941f941f4ee0ff0a8331c659e394f6fa732a';
 const VK_RATING_TOKEN = process.env.VK_RATING_TOKEN || DEFAULT_RATING_TOKEN;
 /** id сообщества без минуса: `123456` (можно передать `-123456` или `club123456`). */
 const VK_RATING_GROUP_ID =
