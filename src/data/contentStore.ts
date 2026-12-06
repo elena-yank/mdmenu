@@ -14,9 +14,9 @@ import type {
  */
 export type EditableModalId =
   | 'info'
-  | 'books'
+  | 'news'
   | 'locations'
-  | 'administration'
+  | 'lists'
   | 'characters';
 
 /** Содержимое одного модального окна. */
@@ -30,17 +30,17 @@ export type ContentMap = Record<EditableModalId, ModalContent>;
 
 export const EDITABLE_MODAL_IDS: EditableModalId[] = [
   'info',
-  'books',
+  'news',
   'locations',
-  'administration',
+  'lists',
   'characters',
 ];
 
 export const MODAL_LABELS: Record<EditableModalId, string> = {
   info: 'Информация',
-  books: 'Учебники',
+  news: 'Новости',
   locations: 'Локации',
-  administration: 'Новости',
+  lists: 'Реестры',
   characters: 'Персонажи',
 };
 
@@ -50,20 +50,22 @@ export const MODAL_LABELS: Record<EditableModalId, string> = {
  * администратором названия не затрагивались.
  */
 const MODAL_TITLE_RENAMES: Partial<Record<EditableModalId, Record<string, string>>> = {
-  books: { Распределение: 'Учебники' },
+  news: { Распределение: 'Новости', Учебники: 'Новости' },
   locations: { 'Получить палочку': 'Локации' },
-  administration: { Администрация: 'Новости' },
+  lists: { Администрация: 'Реестры', Новости: 'Реестры' },
   characters: { Придира: 'Персонажи' },
 };
 
 /**
- * Прежние id страниц → новые. Нужны, чтобы уже сохранённое содержимое
- * (в localStorage и на сервере) не потерялось после переименования id.
+ * Прежние id страниц → новые (список fallback-ключей, от свежего к старому).
+ * Нужны, чтобы уже сохранённое содержимое (в localStorage и на сервере)
+ * не потерялось после переименования id.
  */
-const LEGACY_MODAL_IDS: Partial<Record<EditableModalId, string>> = {
-  books: 'distribution',
-  locations: 'stick',
-  characters: 'pridira',
+const LEGACY_MODAL_IDS: Partial<Record<EditableModalId, string[]>> = {
+  news: ['books', 'distribution'],
+  lists: ['administration'],
+  locations: ['stick'],
+  characters: ['pridira'],
 };
 
 /** Ключ в localStorage, под которым лежат правки. */
@@ -221,8 +223,15 @@ export const normalizeContent = (raw: unknown): ContentMap => {
   const result = {} as ContentMap;
 
   for (const id of EDITABLE_MODAL_IDS) {
-    const legacyId = LEGACY_MODAL_IDS[id];
-    const value = source[id] ?? (legacyId ? source[legacyId] : undefined);
+    let value = source[id];
+    if (value === undefined) {
+      for (const legacyId of LEGACY_MODAL_IDS[id] ?? []) {
+        if (source[legacyId] !== undefined) {
+          value = source[legacyId];
+          break;
+        }
+      }
+    }
     if (value && typeof value === 'object') {
       const entry = value as Partial<ModalContent>;
       result[id] = {

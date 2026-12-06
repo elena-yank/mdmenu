@@ -361,22 +361,24 @@ const KNOWN_SECTION_IDS = new Set(MENU_ITEMS.map((item) => item.id));
  *
  * Нужны по двум причинам:
  *  - уже установленный в сообществе виджет и старые адреса ссылаются на
- *    прежние id (`distribution`, `stick`, `pridira`) — приводим их к новым,
- *    чтобы плитки продолжали открывать свои окна;
+ *    прежние id (`distribution`, `books`, `administration`, `stick`,
+ *    `pridira`) — приводим их к новым, чтобы плитки продолжали открывать
+ *    свои окна;
  *  - администратор может написать название раздела по-английски
- *    (`#information/...`, `#books/...`) вместо внутреннего id.
+ *    (`#information/...`, `#news/...`) вместо внутреннего id.
  */
 const SECTION_ALIASES: Record<string, string> = {
   // Прежние id (до переименования).
-  distribution: 'books',
+  distribution: 'news',
+  books: 'news',
+  administration: 'lists',
   stick: 'locations',
   pridira: 'characters',
   // Понятные названия для ссылок внутри приложения.
   information: 'info',
-  textbooks: 'books',
-  textbook: 'books',
+  textbooks: 'news',
+  textbook: 'news',
   location: 'locations',
-  news: 'administration',
   character: 'characters',
 };
 

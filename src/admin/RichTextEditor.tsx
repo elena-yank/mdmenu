@@ -313,7 +313,7 @@ export const RichTextEditor = ({
     const selected = window.getSelection()?.toString() ?? '';
     const url = window.prompt(
       'Адрес ссылки. Для перехода внутри приложения введите ' +
-        '#страница/якорь, например #administration/news-january',
+        '#страница/якорь, например #lists/news-january',
       'https://',
     );
     if (!url) {

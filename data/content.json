@@ -10,8 +10,8 @@
         }
       ]
     },
-    "books": {
-      "modalTitle": "Учебники",
+    "news": {
+      "modalTitle": "Новости",
       "closeLabel": "↩ ВЕРНУТЬСЯ В МЕНЮ",
       "blocks": [
         {
@@ -30,8 +30,8 @@
         }
       ]
     },
-    "administration": {
-      "modalTitle": "Новости",
+    "lists": {
+      "modalTitle": "Реестры",
       "closeLabel": "↩ ВЕРНУТЬСЯ В МЕНЮ",
       "blocks": [
         {
@@ -52,7 +52,7 @@
     }
   },
   "links": {
-    "books": {
+    "news": {
       "url": ""
     },
     "locations": {

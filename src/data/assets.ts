@@ -19,7 +19,7 @@ import anketaImage from '../assets/anketa.jpg';
  */
 export const CONTENT_ASSETS: { label: string; url: string }[] = [
   { label: 'Информация (плитка)', url: infoImage },
-  { label: 'Новости (плитка)', url: adminImage },
+  { label: 'Реестры (плитка)', url: adminImage },
   { label: 'Персонажи (плитка)', url: quibblerImage },
   { label: 'Мир Гарри Поттера', url: hpworldImage },
   { label: 'Школа Хогвартс', url: hpschoolImage },

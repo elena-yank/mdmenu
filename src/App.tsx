@@ -52,7 +52,7 @@ export const App = () => {
   const [activeModal, setActiveModal] = useState<string | null>(null);
   /**
    * Якорь блока, который нужно раскрыть в открытом окне (часть ссылки
-   * после «/», например `#administration/news-january`).
+   * после «/», например `#lists/news-january`).
    */
   const [activeAnchor, setActiveAnchor] = useState<string | null>(null);
   /**

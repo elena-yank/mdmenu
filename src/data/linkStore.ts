@@ -3,19 +3,19 @@ import { MENU_ITEMS } from './menu';
 import type { MenuItem } from './menu';
 
 /** Плитки, у которых можно менять ссылку из редактора. */
-export type EditableTileId = 'books' | 'locations';
+export type EditableTileId = 'news' | 'locations';
 
-export const EDITABLE_TILE_IDS: EditableTileId[] = ['books', 'locations'];
+export const EDITABLE_TILE_IDS: EditableTileId[] = ['news', 'locations'];
 
 export const TILE_LABELS: Record<EditableTileId, string> = {
-  books: 'Учебники',
+  news: 'Новости',
   locations: 'Локации',
 };
 
-/** Прежние id плиток → новые: сохранённые ссылки не теряются. */
-const LEGACY_TILE_IDS: Partial<Record<EditableTileId, string>> = {
-  books: 'distribution',
-  locations: 'stick',
+/** Прежние id плиток → новые (список fallback-ключей): ссылки не теряются. */
+const LEGACY_TILE_IDS: Partial<Record<EditableTileId, string[]>> = {
+  news: ['books', 'distribution'],
+  locations: ['stick'],
 };
 
 export interface TileLink {
@@ -74,8 +74,15 @@ export const normalizeLinks = (raw: unknown): TileLinksMap => {
   const result = {} as TileLinksMap;
 
   for (const id of EDITABLE_TILE_IDS) {
-    const legacyId = LEGACY_TILE_IDS[id];
-    const value = source[id] ?? (legacyId ? source[legacyId] : undefined);
+    let value = source[id];
+    if (value === undefined) {
+      for (const legacyId of LEGACY_TILE_IDS[id] ?? []) {
+        if (source[legacyId] !== undefined) {
+          value = source[legacyId];
+          break;
+        }
+      }
+    }
     if (value && typeof value === 'object') {
       const entry = value as Partial<TileLink>;
       const base = defaults[id];
