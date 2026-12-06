@@ -529,6 +529,19 @@ const SectionContentView = ({
   </div>
 );
 
+/** true, если в поддереве раздела есть узел с указанным якорем. */
+const subtreeHasAnchor = (node: SectionNode, anchor: string): boolean => {
+  if (node.anchor === anchor) {
+    return true;
+  }
+  if ((node.children ?? []).some((child) => subtreeHasAnchor(child, anchor))) {
+    return true;
+  }
+  return (node.content ?? []).some(
+    (item) => item.type === 'section' && subtreeHasAnchor(item.section, anchor),
+  );
+};
+
 /**
  * Вложенный раздел «Персонажей»: строка-заголовок раскрывает содержимое —
  * подразделы, таблицу «два изображения в ряд + текст под ними» и файлы.
@@ -536,7 +549,16 @@ const SectionContentView = ({
 const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
   const { activeAnchor } = useContext(SectionNavContext);
   const detailsRef = useRef<HTMLDetailsElement | null>(null);
-  const isTarget = Boolean(node.anchor) && node.anchor === activeAnchor;
+  // Якорь может быть путём (`раздел/подраздел`) — берём последний сегмент,
+  // чтобы ссылки `#news/roleplay-basics/orm-dc` и `#news/orm-dc` обе
+  // приводили к подразделу `orm-dc`.
+  const targetAnchor = activeAnchor?.split('/').filter(Boolean).pop() ?? null;
+  const isExact = Boolean(node.anchor) && node.anchor === targetAnchor;
+  // Раздел раскрываем и когда цель — вложенный подраздел: иначе подраздел
+  // остаётся скрытым внутри закрытого родительского `<details>`.
+  const isAncestor =
+    targetAnchor !== null && !isExact && subtreeHasAnchor(node, targetAnchor);
+  const shouldOpen = isExact || isAncestor;
 
   const hasOrdered = Boolean(node.content?.length);
   const hasContent =
@@ -548,20 +570,24 @@ const SectionView = ({ node, depth }: { node: SectionNode; depth: number }) => {
     Boolean(node.rows?.length) ||
     Boolean(node.attachments?.length);
 
-  // Когда по ссылке пришли именно на этот раздел — раскрываем его и
-  // прокручиваем к нему. `open` ставим через ref, а не проп: иначе раздел
-  // нельзя было бы снова свернуть вручную.
+  // Когда по ссылке пришли на этот раздел (или на его подраздел) —
+  // раскрываем его; прокручиваем только к самому целевому разделу.
+  // `open` ставим через ref, а не проп: иначе раздел нельзя было бы
+  // снова свернуть вручную.
   useEffect(() => {
     const element = detailsRef.current;
-    if (!element || !isTarget) {
+    if (!element || !shouldOpen) {
       return;
     }
     element.open = true;
+    if (!isExact) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       element.scrollIntoView({ block: 'start', behavior: 'smooth' });
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [isTarget]);
+  }, [shouldOpen, isExact]);
 
   return (
     <details
