@@ -710,7 +710,38 @@ let idSeed = 0;
 const createId = (): string =>
   `b${Date.now().toString(36)}${(idSeed++).toString(36)}`;
 
-/** Текст узла с переносами строк вместо `<br>`. */
+/**
+ * Блочные теги. Их границы превращаем в перенос строки, иначе текст из
+ * нескольких строк «склеивался» бы в одну строку при чтении ячеек таблиц
+ * и абзацев (браузер при нажатии Enter создаёт `<div>`/`<p>`, а не `<br>`).
+ */
+const BLOCK_TEXT_TAGS = new Set([
+  'p',
+  'div',
+  'li',
+  'ul',
+  'ol',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'pre',
+  'figure',
+  'figcaption',
+  'summary',
+  'details',
+  'table',
+  'tr',
+  'section',
+  'article',
+  'header',
+  'footer',
+]);
+
+/** Текст узла с переносами строк вместо `<br>` и границ блоков. */
 const nodeText = (node: Node): string => {
   if (node.nodeType === 3) {
     return node.textContent ?? '';
@@ -719,11 +750,20 @@ const nodeText = (node: Node): string => {
     return '';
   }
   const element = node as Element;
-  if (element.tagName.toLowerCase() === 'br') {
+  const tag = element.tagName.toLowerCase();
+  if (tag === 'br' || tag === 'hr') {
     return '\n';
   }
-  return Array.from(element.childNodes).map(nodeText).join('');
+  const inner = Array.from(element.childNodes).map(nodeText).join('');
+  return BLOCK_TEXT_TAGS.has(tag) ? `${inner}\n` : inner;
 };
+
+/**
+ * Читает текст элемента, превращая границы блоков и `<br>` в переносы
+ * строк. Нужно редактору ячеек таблиц, чтобы многострочный текст не терялся.
+ */
+export const readTextWithBreaks = (element: Element): string =>
+  nodeText(element).replace(/\u00a0/g, ' ');
 
 const textOf = (element: Element | null): string =>
   element ? nodeText(element).trim() : '';

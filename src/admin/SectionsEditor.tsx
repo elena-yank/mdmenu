@@ -12,7 +12,7 @@ import type {
   SectionNode,
   SectionRow,
 } from '../data/menu';
-import { escapeHtml } from '../data/html';
+import { escapeHtml, readTextWithBreaks } from '../data/html';
 import {
   ImageField,
   TextArea,
@@ -1092,9 +1092,18 @@ const TableCellEditor = ({
     if (!editor) {
       return;
     }
-    const hasLink = Boolean(editor.querySelector('a'));
-    const plain = (editor.textContent ?? '').replace(/\u00a0/g, ' ');
-    const nextHtml = hasLink ? editor.innerHTML : undefined;
+    // Текст с переносами строк: границы блоков (<div>, <p>) и <br>
+    // превращаются в «\n», поэтому строки не «склеиваются» в одну.
+    const plain = readTextWithBreaks(editor)
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    const rawHtml = editor.innerHTML;
+    // HTML сохраняем при любой разметке (ссылки, переносы строк, жирный,
+    // списки), а не только при наличии ссылки — иначе многострочный текст
+    // и оформление терялись бы при каждой правке ячейки.
+    const hasMarkup = /<(?!\/?br\b)[a-z!/]/i.test(rawHtml);
+    const nextHtml = hasMarkup ? rawHtml : undefined;
     // Каноническое значение сравниваем с DOM при следующей отрисовке,
     // чтобы не сбрасывать курсор во время набора текста.
     lastValueRef.current =
@@ -1102,16 +1111,11 @@ const TableCellEditor = ({
     onChangeRef.current(plain, nextHtml);
   }, []);
 
-  /** Показывает панель ссылок рядом с выделением внутри ячейки. */
+  /** Показывает панель форматирования рядом с курсором внутри ячейки. */
   const updateToolbar = useCallback(() => {
     const editor = editorRef.current;
     const selection = window.getSelection();
-    if (
-      !editor ||
-      !selection ||
-      selection.rangeCount === 0 ||
-      selection.isCollapsed
-    ) {
+    if (!editor || !selection || selection.rangeCount === 0) {
       setToolbar(null);
       return;
     }
@@ -1126,8 +1130,15 @@ const TableCellEditor = ({
         ? (range.commonAncestorContainer as Element)
         : range.commonAncestorContainer.parentElement;
     setLinkActive(Boolean(node?.closest('a')));
-    const rect = range.getBoundingClientRect();
-    setToolbar({ top: rect.top, left: rect.left + rect.width / 2 });
+    let rect = range.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+      // Курсор в пустой ячейке: ставим панель по самой ячейке.
+      rect = editor.getBoundingClientRect();
+    }
+    setToolbar({
+      top: rect.top,
+      left: rect.left + Math.min(rect.width / 2, 140),
+    });
   }, []);
 
   useEffect(() => {
@@ -1148,6 +1159,14 @@ const TableCellEditor = ({
       selection.removeAllRanges();
       selection.addRange(range);
     }
+  };
+
+  /** Выполняет команду форматирования внутри ячейки. */
+  const exec = (command: string, argument?: string) => {
+    restoreSelection();
+    document.execCommand(command, false, argument);
+    emitChange();
+    updateToolbar();
   };
 
   /** Привязывает ссылку к выделенному тексту. */
@@ -1207,6 +1226,70 @@ const TableCellEditor = ({
           style={{ top: toolbar.top, left: toolbar.left }}
           onMouseDown={(event) => event.preventDefault()}
         >
+          <button
+            type="button"
+            className="admin-btn admin-btn--small admin-cell-toolbar__fmt"
+            title="Жирный"
+            onClick={() => exec('bold')}
+          >
+            Ж
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn--small admin-cell-toolbar__fmt admin-cell-toolbar__fmt--i"
+            title="Курсив"
+            onClick={() => exec('italic')}
+          >
+            К
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn--small admin-cell-toolbar__fmt admin-cell-toolbar__fmt--u"
+            title="Подчёркнутый"
+            onClick={() => exec('underline')}
+          >
+            П
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            title="Выровнять по левому краю"
+            onClick={() => exec('justifyLeft')}
+          >
+            Слева
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            title="Выровнять по центру"
+            onClick={() => exec('justifyCenter')}
+          >
+            Центр
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            title="Выровнять по правому краю"
+            onClick={() => exec('justifyRight')}
+          >
+            Справа
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            title="Маркированный список"
+            onClick={() => exec('insertUnorderedList')}
+          >
+            • Список
+          </button>
+          <button
+            type="button"
+            className="admin-btn admin-btn--ghost admin-btn--small"
+            title="Нумерованный список"
+            onClick={() => exec('insertOrderedList')}
+          >
+            1. Список
+          </button>
           <button
             type="button"
             className="admin-btn admin-btn--small"

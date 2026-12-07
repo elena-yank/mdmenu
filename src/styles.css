@@ -452,6 +452,14 @@ a.modal-contact__value:hover {
   font-weight: 700;
 }
 
+/* Многострочный текст в ячейке: строки из <div>/<p> не раздувают отступы. */
+.modal-html td > div,
+.modal-html td > p,
+.modal-html th > div,
+.modal-html th > p {
+  margin: 0;
+}
+
 @media (max-width: 480px) {
   .modal-html h2 {
     font-size: 20px;
@@ -798,6 +806,12 @@ a.modal-contact__value:hover {
 .modal-section__texttable th {
   background: var(--vkui--color_background_secondary);
   font-weight: 700;
+}
+
+/* Строки внутри ячейки не должны получать лишние вертикальные отступы. */
+.modal-section__texttable td > div,
+.modal-section__texttable td > p {
+  margin: 0;
 }
 
 .modal-section__table {
@@ -1376,6 +1390,24 @@ a.modal-contact__value:hover {
   background: #4a1a1e;
 }
 
+/* Панель работы с таблицей: появляется, когда курсор внутри ячейки. */
+.admin-rte__table-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #26303f;
+  background: #122033;
+  color: #dbe6f5;
+  font-size: 12px;
+}
+
+.admin-rte__hint {
+  color: #9fb0c6;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .admin-rte__area:empty::before {
   content: attr(data-placeholder);
   color: #9aa7ba;
@@ -1441,6 +1473,14 @@ a.modal-contact__value:hover {
 .admin-rte__area th {
   background: #f1f4f8;
   font-weight: 700;
+}
+
+/* Строки внутри ячейки (Enter → <br> или <div>) показываем компактно. */
+.admin-rte__area td > div,
+.admin-rte__area td > p,
+.admin-rte__area th > div,
+.admin-rte__area th > p {
+  margin: 0;
 }
 
 /*
@@ -1653,18 +1693,45 @@ a.modal-contact__value:hover {
   text-decoration: underline;
 }
 
+/* Многострочный текст и списки внутри ячейки видны и не раздувают отступы. */
+.admin-cell-editor div,
+.admin-cell-editor p {
+  margin: 0;
+}
+
+.admin-cell-editor ul,
+.admin-cell-editor ol {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
 /* Всплывающая панель ссылок над выделенным текстом ячейки. */
 .admin-cell-toolbar {
   position: fixed;
   z-index: 1000;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 4px;
+  max-width: 380px;
   padding: 4px;
   border: 1px solid #33404f;
   border-radius: 8px;
   background: #16202c;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
   transform: translate(-50%, calc(-100% - 6px));
+}
+
+.admin-cell-toolbar__fmt {
+  font-weight: 700;
+}
+
+.admin-cell-toolbar__fmt--i {
+  font-style: italic;
+}
+
+.admin-cell-toolbar__fmt--u {
+  text-decoration: underline;
 }
 
 /* ---------- Блоки ---------- */

@@ -94,6 +94,8 @@ export const RichTextEditor = ({
   );
   const [imageWidth, setImageWidth] = useState('');
   const [imageAlign, setImageAlign] = useState<ImageAlign | ''>('');
+  // Курсор стоит внутри ячейки таблицы — показываем панель работы с ней.
+  const [inTableCell, setInTableCell] = useState(false);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -147,12 +149,40 @@ export const RichTextEditor = ({
     }
   }, []);
 
+  /** Ячейка таблицы, в которой сейчас стоит курсор (или `null`). */
+  const findCell = useCallback((): HTMLTableCellElement | null => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection || selection.rangeCount === 0) {
+      return null;
+    }
+    const range = selection.getRangeAt(0);
+    if (!editor.contains(range.commonAncestorContainer)) {
+      return null;
+    }
+    const start =
+      range.startContainer.nodeType === 1
+        ? (range.startContainer as Element)
+        : range.startContainer.parentElement;
+    const cell = start?.closest('td, th') as HTMLTableCellElement | null;
+    return cell && editor.contains(cell) ? cell : null;
+  }, []);
+
+  /** Показывает или прячет панель работы с таблицей. */
+  const syncTableState = useCallback(() => {
+    setInTableCell(Boolean(findCell()));
+  }, [findCell]);
+
   useEffect(() => {
-    document.addEventListener('selectionchange', rememberSelection);
-    return () => {
-      document.removeEventListener('selectionchange', rememberSelection);
+    const handleSelection = () => {
+      rememberSelection();
+      syncTableState();
     };
-  }, [rememberSelection]);
+    document.addEventListener('selectionchange', handleSelection);
+    return () => {
+      document.removeEventListener('selectionchange', handleSelection);
+    };
+  }, [rememberSelection, syncTableState]);
 
   /** Возвращает фокус и выделение в поле перед выполнением команды. */
   const restoreSelection = () => {
@@ -293,6 +323,125 @@ export const RichTextEditor = ({
     );
     emitChange();
     rememberSelection();
+  };
+
+  /** Обновляет состояние после правки структуры таблицы. */
+  const afterTableChange = () => {
+    emitChange();
+    rememberSelection();
+    syncTableState();
+  };
+
+  /** Создаёт пустую ячейку таблицы с готовой строкой для ввода. */
+  const createTableCell = (tag: 'td' | 'th'): HTMLTableCellElement => {
+    const cell = document.createElement(tag);
+    cell.appendChild(document.createElement('br'));
+    return cell;
+  };
+
+  /** Ячейки строки (без учёта служебных узлов). */
+  const tableCellsOf = (row: HTMLTableRowElement): HTMLTableCellElement[] =>
+    Array.from(row.children).filter(
+      (child): child is HTMLTableCellElement =>
+        child.tagName === 'TD' || child.tagName === 'TH',
+    );
+
+  /** Удаляет всю таблицу вместе с содержимым. */
+  const deleteTable = () => {
+    restoreSelection();
+    const cell = findCell();
+    const table = cell?.closest('table');
+    if (!table) {
+      return;
+    }
+    table.remove();
+    setInTableCell(false);
+    emitChange();
+  };
+
+  /** Вставляет строку выше или ниже текущей. */
+  const addTableRow = (where: 'above' | 'below') => {
+    restoreSelection();
+    const cell = findCell();
+    const row = cell?.closest('tr') as HTMLTableRowElement | null;
+    if (!row || !row.parentElement) {
+      return;
+    }
+    const inHeader = Boolean(row.closest('thead'));
+    const newRow = document.createElement('tr');
+    const count = tableCellsOf(row).length;
+    for (let i = 0; i < count; i += 1) {
+      newRow.appendChild(createTableCell(inHeader ? 'th' : 'td'));
+    }
+    row.parentElement.insertBefore(
+      newRow,
+      where === 'above' ? row : row.nextSibling,
+    );
+    afterTableChange();
+  };
+
+  /** Удаляет строку с курсором; единственную строку заменяет удалением таблицы. */
+  const deleteTableRow = () => {
+    restoreSelection();
+    const cell = findCell();
+    const row = cell?.closest('tr') as HTMLTableRowElement | null;
+    const table = row?.closest('table');
+    if (!row || !table) {
+      return;
+    }
+    if (table.querySelectorAll('tr').length <= 1) {
+      deleteTable();
+      return;
+    }
+    row.remove();
+    afterTableChange();
+  };
+
+  /** Вставляет столбец слева или справа от текущего. */
+  const addTableColumn = (where: 'left' | 'right') => {
+    restoreSelection();
+    const cell = findCell();
+    const row = cell?.closest('tr') as HTMLTableRowElement | null;
+    const table = row?.closest('table');
+    if (!cell || !row || !table) {
+      return;
+    }
+    const index = tableCellsOf(row).indexOf(cell);
+    table.querySelectorAll('tr').forEach((tableRow) => {
+      const cells = tableCellsOf(tableRow);
+      const reference = cells[index];
+      const isHeader = reference ? reference.tagName === 'TH' : false;
+      const newCell = createTableCell(isHeader ? 'th' : 'td');
+      if (reference) {
+        tableRow.insertBefore(
+          newCell,
+          where === 'left' ? reference : reference.nextSibling,
+        );
+      } else {
+        tableRow.appendChild(newCell);
+      }
+    });
+    afterTableChange();
+  };
+
+  /** Удаляет столбец с курсором; если столбцов не осталось — таблицу. */
+  const deleteTableColumn = () => {
+    restoreSelection();
+    const cell = findCell();
+    const row = cell?.closest('tr') as HTMLTableRowElement | null;
+    const table = row?.closest('table');
+    if (!cell || !row || !table) {
+      return;
+    }
+    const index = tableCellsOf(row).indexOf(cell);
+    table.querySelectorAll('tr').forEach((tableRow) => {
+      tableCellsOf(tableRow)[index]?.remove();
+    });
+    if (!table.querySelector('td, th')) {
+      deleteTable();
+      return;
+    }
+    afterTableChange();
   };
 
   const insertImage = (src: string) => {
@@ -520,9 +669,28 @@ export const RichTextEditor = ({
     if (selectedImage) {
       clearImageSelection();
     }
+    syncTableState();
   };
 
   const handleEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Enter внутри ячейки — мягкий перенос строки: в одной ячейке
+    // помещается несколько строк, и таблица при этом не ломается.
+    if (
+      event.key === 'Enter' &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      findCell()
+    ) {
+      event.preventDefault();
+      const inserted = document.execCommand('insertLineBreak');
+      if (!inserted) {
+        document.execCommand('insertHTML', false, '<br>');
+      }
+      emitChange();
+      rememberSelection();
+      return;
+    }
     if (!selectedImage) {
       return;
     }
@@ -810,6 +978,61 @@ export const RichTextEditor = ({
         </div>
       ) : null}
 
+      {inTableCell ? (
+        <div className="admin-rte__table-panel">
+          <span className="admin-rte__image-title">Таблица</span>
+
+          <div className="admin-rte__image-row">
+            <span className="admin-rte__label">Строка</span>
+            {tool('↑ Добавить', 'Вставить строку выше', () =>
+              addTableRow('above'),
+            )}
+            {tool('↓ Добавить', 'Вставить строку ниже', () =>
+              addTableRow('below'),
+            )}
+            {tool('✕ Удалить', 'Удалить строку', deleteTableRow)}
+          </div>
+
+          <div className="admin-rte__image-row">
+            <span className="admin-rte__label">Столбец</span>
+            {tool('← Добавить', 'Вставить столбец слева', () =>
+              addTableColumn('left'),
+            )}
+            {tool('→ Добавить', 'Вставить столбец справа', () =>
+              addTableColumn('right'),
+            )}
+            {tool('✕ Удалить', 'Удалить столбец', deleteTableColumn)}
+          </div>
+
+          <div className="admin-rte__image-row">
+            <span className="admin-rte__label">Текст в ячейке</span>
+            {tool('Слева', 'Выровнять по левому краю', () =>
+              exec('justifyLeft'),
+            )}
+            {tool('По центру', 'Выровнять по центру', () =>
+              exec('justifyCenter'),
+            )}
+            {tool('Справа', 'Выровнять по правому краю', () =>
+              exec('justifyRight'),
+            )}
+          </div>
+
+          <div className="admin-rte__image-row">
+            <span className="admin-rte__hint">
+              Enter внутри ячейки переносит строку, не выходя из неё.
+            </span>
+            <button
+              type="button"
+              className="admin-rte__btn admin-rte__btn--danger"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={deleteTable}
+            >
+              🗑 Удалить таблицу
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div
         ref={editorRef}
         className="admin-rte__area"
@@ -819,12 +1042,16 @@ export const RichTextEditor = ({
         role="textbox"
         aria-multiline="true"
         data-placeholder={placeholder ?? 'Начните печатать текст…'}
-        onInput={emitChange}
+        onInput={() => {
+          emitChange();
+          syncTableState();
+        }}
         onPaste={handlePaste}
         onClick={handleEditorClick}
         onKeyDown={handleEditorKeyDown}
         onBlur={() => {
           rememberSelection();
+          setInTableCell(false);
           // Сообщаем об изменении только если содержимое действительно
           // поменялось: клик по пустому редактору не должен превращать
           // блоки и разделы в один HTML-блок.
@@ -833,8 +1060,14 @@ export const RichTextEditor = ({
             emitChange();
           }
         }}
-        onKeyUp={rememberSelection}
-        onMouseUp={rememberSelection}
+        onKeyUp={() => {
+          rememberSelection();
+          syncTableState();
+        }}
+        onMouseUp={() => {
+          rememberSelection();
+          syncTableState();
+        }}
       />
     </div>
   );
