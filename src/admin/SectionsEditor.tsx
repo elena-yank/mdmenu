@@ -496,6 +496,8 @@ const SectionRowEditor = ({
   onChange,
   onDelete,
   onDuplicate,
+  onAddAbove,
+  onAddBelow,
   onMoveUp,
   onMoveDown,
 }: {
@@ -505,6 +507,8 @@ const SectionRowEditor = ({
   onChange: (row: SectionRow) => void;
   onDelete: () => void;
   onDuplicate: () => void;
+  onAddAbove?: () => void;
+  onAddBelow?: () => void;
   onMoveUp?: () => void;
   onMoveDown?: () => void;
 }) => {
@@ -524,6 +528,26 @@ const SectionRowEditor = ({
           Строка {index + 1} из {total}
         </span>
         <div className="admin-row__tools">
+          {onAddAbove ? (
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost admin-btn--small"
+              onClick={onAddAbove}
+              title="Вставить пустую строку выше"
+            >
+              + выше
+            </button>
+          ) : null}
+          {onAddBelow ? (
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost admin-btn--small"
+              onClick={onAddBelow}
+              title="Вставить пустую строку ниже"
+            >
+              + ниже
+            </button>
+          ) : null}
           {onMoveUp ? (
             <button
               type="button"
@@ -972,6 +996,20 @@ const SectionTableItemEditor = ({
               setRows([
                 ...rows.slice(0, rowIndex + 1),
                 cloneSectionRow(row),
+                ...rows.slice(rowIndex + 1),
+              ])
+            }
+            onAddAbove={() =>
+              setRows([
+                ...rows.slice(0, rowIndex),
+                createSectionRow(),
+                ...rows.slice(rowIndex),
+              ])
+            }
+            onAddBelow={() =>
+              setRows([
+                ...rows.slice(0, rowIndex + 1),
+                createSectionRow(),
                 ...rows.slice(rowIndex + 1),
               ])
             }
@@ -1436,6 +1474,40 @@ const TextTableItemEditor = ({
                 }
               />
             ))}
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost admin-btn--small"
+              onClick={() =>
+                commit([
+                  ...grid.slice(0, rowIndex),
+                  Array.from({ length: columns }, () => ({
+                    text: '',
+                    html: '',
+                  })),
+                  ...grid.slice(rowIndex),
+                ])
+              }
+              title="Вставить пустую строку выше"
+            >
+              + выше
+            </button>
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost admin-btn--small"
+              onClick={() =>
+                commit([
+                  ...grid.slice(0, rowIndex + 1),
+                  Array.from({ length: columns }, () => ({
+                    text: '',
+                    html: '',
+                  })),
+                  ...grid.slice(rowIndex + 1),
+                ])
+              }
+              title="Вставить пустую строку ниже"
+            >
+              + ниже
+            </button>
             <button
               type="button"
               className="admin-btn admin-btn--ghost admin-btn--small"
