@@ -551,14 +551,20 @@ const sectionContentToHtml = (block: SectionContent): string => {
       const headRow = block.header ? block.rows[0] : undefined;
       const bodyRows = block.header ? block.rows.slice(1) : block.rows;
       // Ячейка со ссылкой хранится в cellsHtml; без неё — обычный текст.
+      // Пустую строку в `cellsHtml` нельзя подставлять вместо текста: у
+      // таблицы, где хотя бы одна ячейка с разметкой, `cellsHtml` хранит по
+      // всем ячейкам, и у обычных там пустая строка. Из-за `?? ` (пустая
+      // строка — не null) такие ячейки выводились пустыми, а при следующем
+      // разборе HTML их текст терялся навсегда. Поэтому проверяем на
+      // непустоту и сохраняем переносы строк.
       const cellToHtml = (
         cell: string,
         rowIndex: number,
         cellIndex: number,
         tag: 'th' | 'td',
       ) => {
-        const inner =
-          block.cellsHtml?.[rowIndex]?.[cellIndex] ?? escapeHtml(cell);
+        const html = block.cellsHtml?.[rowIndex]?.[cellIndex];
+        const inner = html ? html : multilineToHtml(cell);
         return `<${tag}>${inner}</${tag}>`;
       };
       const head = headRow

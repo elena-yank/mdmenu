@@ -467,35 +467,36 @@ const SectionContentView = ({
             );
           };
           return (
-            <table
-              key={index}
-              className="modal-section__texttable"
-              style={styleToCss(block.style)}
-            >
-              {headRow ? (
-                <thead>
-                  <tr>
-                    {headRow.map((cell, cellIndex) =>
-                      renderCell(cell, 0, cellIndex, 'th'),
-                    )}
-                  </tr>
-                </thead>
-              ) : null}
-              <tbody>
-                {bodyRows.map((row, rowIndex) => (
-                  <tr key={rowIndex}>
-                    {row.map((cell, cellIndex) =>
-                      renderCell(
-                        cell,
-                        block.header ? rowIndex + 1 : rowIndex,
-                        cellIndex,
-                        'td',
-                      ),
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div key={index} className="modal-section__texttable-wrap">
+              <table
+                className="modal-section__texttable"
+                style={styleToCss(block.style)}
+              >
+                {headRow ? (
+                  <thead>
+                    <tr>
+                      {headRow.map((cell, cellIndex) =>
+                        renderCell(cell, 0, cellIndex, 'th'),
+                      )}
+                    </tr>
+                  </thead>
+                ) : null}
+                <tbody>
+                  {bodyRows.map((row, rowIndex) => (
+                    <tr key={rowIndex}>
+                      {row.map((cell, cellIndex) =>
+                        renderCell(
+                          cell,
+                          block.header ? rowIndex + 1 : rowIndex,
+                          cellIndex,
+                          'td',
+                        ),
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           );
         }
         case 'table':
@@ -773,15 +774,22 @@ export const ModalBlocks = ({
               {block.parts.map(renderInline)}
             </p>
           );
-        case 'html':
+        case 'html': {
+          // Оборачиваем таблицы в скроллируемый контейнер: на телефоне широкая
+          // таблица прокручивается по горизонтали, а не растягивает всё окно.
+          const html = sanitizeHtml(block.html).replace(
+            /<table\b[\s\S]*?<\/table>/gi,
+            (table) => `<div class="modal-html__table-wrap">${table}</div>`,
+          );
           return (
             <div
               key={index}
               className="modal-html"
               style={css}
-              dangerouslySetInnerHTML={{ __html: sanitizeHtml(block.html) }}
+              dangerouslySetInnerHTML={{ __html: html }}
             />
           );
+        }
         case 'image':
           return (
             <figure key={index} className="modal-image" style={css}>

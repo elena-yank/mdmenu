@@ -439,6 +439,17 @@ a.modal-contact__value:hover {
   font-size: 14px;
 }
 
+/*
+ * Обёртка таблиц из HTML-блоков: на узких экранах таблица не влезает по
+ * ширине, поэтому её можно прокручивать по горизонтали внутри обёртки,
+ * не растягивая всё модальное окно.
+ */
+.modal-html__table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .modal-html th,
 .modal-html td {
   padding: 8px 10px;
@@ -792,6 +803,16 @@ a.modal-contact__value:hover {
   width: 100%;
   border-collapse: collapse;
   font-size: 14px;
+}
+
+/*
+ * Обёртка текстовой таблицы: на узких экранах таблица не влезает по ширине,
+ * поэтому прокручивается по горизонтали внутри обёртки.
+ */
+.modal-section__texttable-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .modal-section__texttable th,
