@@ -443,11 +443,20 @@ a.modal-contact__value:hover {
  * Обёртка таблиц из HTML-блоков: на узких экранах таблица не влезает по
  * ширине, поэтому её можно прокручивать по горизонтали внутри обёртки,
  * не растягивая всё модальное окно.
+ *
+ * `touch-action: pan-x` обязателен: без него браузер на тач-экране выбирает
+ * ось жеста после первых пикселей и «неидеальный» горизонтальный свайп
+ * отдаёт вертикальной прокрутке окна, из-за чего таблица прокручивается
+ * не с каждого касания. Явный pan-x закрепляет горизонтальную ось за
+ * обёрткой. `overscroll-behavior-x: contain` не даёт прокрутке «убегать»
+ * на соседний экран/страницу.
  */
 .modal-html__table-wrap {
   max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
 }
 
 .modal-html th,
@@ -808,11 +817,17 @@ a.modal-contact__value:hover {
 /*
  * Обёртка текстовой таблицы: на узких экранах таблица не влезает по ширине,
  * поэтому прокручивается по горизонтали внутри обёртки.
+ *
+ * `touch-action: pan-x` закрепляет горизонтальную ось за обёрткой, чтобы
+ * прокрутка таблицы срабатывала с каждого касания (см. комментарий у
+ * `.modal-html__table-wrap`).
  */
 .modal-section__texttable-wrap {
   max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
 }
 
 .modal-section__texttable th,
@@ -2361,6 +2376,10 @@ a.modal-contact__value:hover {
 
 .rating__table-wrap {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  /* См. `.modal-html__table-wrap`: без pan-x прокрутка «теряет» касания. */
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
   border-radius: 12px;
   border: 1px solid var(--vkui--color_separator_primary);
 }

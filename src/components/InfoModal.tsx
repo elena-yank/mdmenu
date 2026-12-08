@@ -7,7 +7,7 @@ import {
   PanelHeaderButton,
   Spacing,
 } from '@vkontakte/vkui';
-import { Icon24Dismiss } from '@vkontakte/icons';
+import { Icon24ChevronLeft, Icon24Dismiss } from '@vkontakte/icons';
 import { MENU_ITEMS, isModalItem } from '../data/menu';
 import { getModalContent, useContent } from '../data/contentStore';
 import { ModalBlocks } from './ModalBlocks';
@@ -17,6 +17,10 @@ interface InfoModalProps {
   activeModal: string | null;
   /** Якорь блока, который нужно раскрыть (часть ссылки после «/»). */
   activeAnchor?: string | null;
+  /** Есть ли куда вернуться по внутренней навигации. */
+  canGoBack?: boolean;
+  /** Возврат к месту, откуда перешли по внутренней ссылке. */
+  onBack?: () => void;
   /** Переход по внутренней ссылке из содержимого окна. */
   onNavigate?: (section: string, anchor?: string) => void;
   onClose: () => void;
@@ -31,6 +35,8 @@ interface InfoModalProps {
 export const InfoModal = ({
   activeModal,
   activeAnchor,
+  canGoBack,
+  onBack,
   onNavigate,
   onClose,
 }: InfoModalProps) => {
@@ -53,6 +59,15 @@ export const InfoModal = ({
             settlingHeight={100}
             header={
               <ModalPageHeader
+                before={
+                  // Кнопка «назад» появляется только после перехода по
+                  // внутренней ссылке и возвращает туда, откуда он сделан.
+                  canGoBack && onBack ? (
+                    <PanelHeaderButton onClick={onBack} aria-label="Назад">
+                      <Icon24ChevronLeft />
+                    </PanelHeaderButton>
+                  ) : undefined
+                }
                 after={
                   <PanelHeaderButton onClick={onClose} aria-label="Закрыть">
                     <Icon24Dismiss />

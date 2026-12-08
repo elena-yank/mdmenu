@@ -34,6 +34,49 @@ interface Toast {
 const MODAL_IDS = new Set(MENU_ITEMS.filter(isModalItem).map((item) => item.id));
 
 /**
+ * Запись истории переходов по внутренним ссылкам. Нужна для кнопки «назад»:
+ * возвращает пользователя туда, откуда он перешёл, вместе с якорем и
+ * позицией прокрутки.
+ */
+interface NavEntry {
+  section: string;
+  anchor: string | null;
+  scrollTop: number | null;
+}
+
+/**
+ * Возвращает контейнер прокрутки активного модального окна.
+ *
+ * VKUI меняет внутреннюю разметку от версии к версии, поэтому ищем
+ * прокручиваемый предок от видимого блока содержимого `.modal-body`, а не
+ * опираемся на служебные классы. Нужно, чтобы запомнить и вернуть позицию
+ * прокрутки при возврате по кнопке «назад».
+ */
+const getActiveScrollContainer = (): HTMLElement | null => {
+  const bodies = Array.from(
+    document.querySelectorAll<HTMLElement>('.modal-body'),
+  );
+  const body = bodies.find((element) => {
+    const rect = element.getBoundingClientRect();
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.bottom > 0 &&
+      rect.top < window.innerHeight
+    );
+  });
+  let node: HTMLElement | null = body?.parentElement ?? null;
+  while (node) {
+    const overflowY = window.getComputedStyle(node).overflowY;
+    if (/(auto|scroll)/.test(overflowY)) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+};
+
+/**
  * Роли в сообществе, которым показываем вход в админку.
  * Приходят от клиента ВКонтакте в параметре запуска `vk_viewer_group_role`.
  */
@@ -55,6 +98,17 @@ export const App = () => {
    * после «/», например `#lists/news-january`).
    */
   const [activeAnchor, setActiveAnchor] = useState<string | null>(null);
+  /**
+   * История переходов по внутренним ссылкам. Верхняя запись — место, куда
+   * вернёт кнопка «назад».
+   */
+  const [navHistory, setNavHistory] = useState<NavEntry[]>([]);
+  /** Текущее положение в окне: раздел и раскрытый якорь. */
+  const locationRef = useRef<{ section: string; anchor: string | null } | null>(
+    null,
+  );
+  /** Позиция прокрутки, которую нужно вернуть после перехода «назад». */
+  const pendingScrollRef = useRef<number | null>(null);
   /**
    * Ключ модального дерева. Изменение значения полностью размонтирует и
    * заново создаёт `ModalRoot`. Нужен для мобильных клиентов VK: при
@@ -82,10 +136,13 @@ export const App = () => {
    * Открытие раздела по внутренней ссылке из текста (например, из окна
    * «Информация»). Заполняется внутри эффекта, чтобы обновлять адрес и
    * служебные переменные навигации так же, как при обычном переходе.
+   *
+   * `record` включает запись текущего места в историю переходов: при
+   * возврате «назад» запись не создаём, чтобы история не зацикливалась.
    */
-  const navigateRef = useRef<(section: string, anchor?: string) => void>(
-    () => {},
-  );
+  const navigateRef = useRef<
+    (section: string, anchor?: string, record?: boolean) => void
+  >(() => {});
 
   // Виджет сообщества ведёт на vk.com/app<id>_-<group>#<раздел> — VK передаёт
   // фрагмент в параметре запуска `hash`, по нему сразу открываем нужное окно.
@@ -143,8 +200,22 @@ export const App = () => {
       }
     };
 
-    /** Показывает раздел и запоминает его как последний. */
-    const showSection = (section: string | null, anchor?: string) => {
+    /**
+     * Показывает раздел и запоминает его как последний.
+     *
+     * `keepHistory` сохраняет историю внутренних переходов. Переходы извне
+     * (параметры запуска, адрес страницы, фрагмент VK) сбрасывают её, чтобы
+     * кнопка «назад» не возвращала к устаревшему месту.
+     */
+    const showSection = (
+      section: string | null,
+      anchor?: string,
+      keepHistory = false,
+    ) => {
+      if (!keepHistory) {
+        setNavHistory((history) => (history.length === 0 ? history : []));
+        pendingScrollRef.current = null;
+      }
       setActiveModal(section);
       setActiveAnchor(section ? anchor ?? null : null);
       if (!section) {
@@ -319,12 +390,32 @@ export const App = () => {
      * Переход по внутренней ссылке из текста: открывает нужный раздел,
      * при необходимости раскрывает конкретный блок и обновляет адрес,
      * чтобы ссылку можно было скопировать или переслать.
+     *
+     * При `record` текущее место попадает в историю — по ней работает
+     * кнопка «назад».
      */
-    navigateRef.current = (section, anchor) => {
+    navigateRef.current = (section, anchor, record = true) => {
+      if (record) {
+        // Прямой переход не должен возвращать прокрутку прежнего места.
+        pendingScrollRef.current = null;
+        const previous = locationRef.current;
+        const nextAnchor = anchor ?? null;
+        if (
+          previous &&
+          previous.section &&
+          (previous.section !== section || previous.anchor !== nextAnchor)
+        ) {
+          const container = getActiveScrollContainer();
+          setNavHistory((history) => [
+            ...history,
+            { ...previous, scrollTop: container?.scrollTop ?? null },
+          ]);
+        }
+      }
       closedSection = null;
       closedByUser = false;
       locationSection = section;
-      showSection(section, anchor);
+      showSection(section, anchor, true);
       try {
         const url = new URL(window.location.href);
         url.hash = anchor
@@ -493,6 +584,31 @@ export const App = () => {
     };
   }, []);
 
+  // Текущее место в окне: нужно, чтобы при переходе по внутренней ссылке
+  // записать в историю именно то место, откуда ушли.
+  useEffect(() => {
+    locationRef.current = activeModal
+      ? { section: activeModal, anchor: activeAnchor ?? null }
+      : null;
+  }, [activeModal, activeAnchor]);
+
+  // Возврат позиции прокрутки после перехода «назад»: ждём отрисовку окна
+  // и завершение анимации перехода VKUI.
+  useEffect(() => {
+    const target = pendingScrollRef.current;
+    if (target === null || activeModal === null) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const container = getActiveScrollContainer();
+      if (container) {
+        container.scrollTop = target;
+      }
+      pendingScrollRef.current = null;
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [activeModal, activeAnchor]);
+
   // Узнаём роль пользователя в сообществе: администраторам показываем
   // ссылку на редактор, чтобы его можно было открыть внутри ВК и получить
   // пользовательский токен для рейтинга через VK Bridge.
@@ -548,6 +664,8 @@ export const App = () => {
     closeModalRef.current(activeModal);
     setActiveModal(null);
     setActiveAnchor(null);
+    setNavHistory((history) => (history.length === 0 ? history : []));
+    pendingScrollRef.current = null;
   };
 
   const handleTileClick = (item: MenuItem) => {
@@ -559,6 +677,9 @@ export const App = () => {
       openVkLink(item.url);
       return;
     }
+    // Открытие раздела из меню — новый корень навигации: историю сбрасываем.
+    setNavHistory((history) => (history.length === 0 ? history : []));
+    pendingScrollRef.current = null;
     setActiveModal(item.id);
     setActiveAnchor(null);
   };
@@ -569,6 +690,18 @@ export const App = () => {
       return;
     }
     navigateRef.current(section, anchor);
+  };
+
+  /** Возвращает к месту, откуда пользователь перешёл по внутренней ссылке. */
+  const handleNavigateBack = () => {
+    if (navHistory.length === 0) {
+      return;
+    }
+    const entry = navHistory[navHistory.length - 1];
+    // К якорю прокрутит раскрытие раздела; иначе вернём сохранённую позицию.
+    pendingScrollRef.current = entry.anchor ? null : entry.scrollTop;
+    navigateRef.current(entry.section, entry.anchor ?? undefined, false);
+    setNavHistory(navHistory.slice(0, -1));
   };
 
   /**
@@ -711,6 +844,8 @@ export const App = () => {
         key={modalKey}
         activeModal={activeModal}
         activeAnchor={activeAnchor}
+        canGoBack={navHistory.length > 0}
+        onBack={handleNavigateBack}
         onNavigate={handleInternalNavigate}
         onClose={handleModalClose}
       />
