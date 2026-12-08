@@ -92,8 +92,20 @@ export const InfoModal = ({
               (например, «Персонажи») на телефоне до неё иначе сложно добраться.
             */}
             <div className="modal-actions">
-              <Button size="l" mode="secondary" stretched onClick={onClose}>
-                {modal.closeLabel ?? '↩ ВЕРНУТЬСЯ В МЕНЮ'}
+              {/*
+                Кнопка внизу ведёт назад по истории переходов, если пользователь
+                попал в окно по внутренней ссылке (якорю), и возвращает в меню,
+                если окно открыто прямо из главного экрана.
+              */}
+              <Button
+                size="l"
+                mode="secondary"
+                stretched
+                onClick={canGoBack && onBack ? onBack : onClose}
+              >
+                {canGoBack
+                  ? '↩ НАЗАД'
+                  : modal.closeLabel ?? '↩ ВЕРНУТЬСЯ В МЕНЮ'}
               </Button>
             </div>
             <Spacing size={8} />
