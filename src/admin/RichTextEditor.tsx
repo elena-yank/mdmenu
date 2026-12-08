@@ -489,13 +489,40 @@ export const RichTextEditor = ({
     rememberSelection();
   };
 
+  /**
+   * Вставляет простой текст, превращая переносы строк в `<br>`. Служит для
+   * ячеек таблиц: туда нельзя переносить исходное форматирование текста из
+   * источника (шрифты, цвета, размеры, ссылки), но многострочность сохраняем.
+   */
+  const insertPlainText = (text: string) => {
+    if (!text) {
+      return;
+    }
+    const html = text
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((line) => escapeHtml(line))
+      .join('<br>');
+    document.execCommand('insertHTML', false, html);
+  };
+
   const handlePaste = (event: ClipboardEvent<HTMLDivElement>) => {
     event.preventDefault();
     const html = event.clipboardData.getData('text/html');
+    const text = event.clipboardData.getData('text/plain');
+
+    // Внутри ячейки текстовой таблицы исходное форматирование не копируем —
+    // вставляем только чистый текст.
+    if (findCell()) {
+      insertPlainText(text);
+      emitChange();
+      rememberSelection();
+      return;
+    }
+
     if (html) {
       document.execCommand('insertHTML', false, sanitizeHtml(html));
     } else {
-      const text = event.clipboardData.getData('text/plain');
       document.execCommand('insertText', false, text);
     }
     emitChange();

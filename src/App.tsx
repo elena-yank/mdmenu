@@ -24,6 +24,7 @@ import {
   normalizeSectionId,
 } from './widget';
 import { AdminEditor } from './admin/AdminEditor';
+import { enableTableTouchScroll } from './touchScroll';
 
 interface Toast {
   success: boolean;
@@ -143,6 +144,11 @@ export const App = () => {
   const navigateRef = useRef<
     (section: string, anchor?: string, record?: boolean) => void
   >(() => {});
+
+  // На тач-экранах сами определяем ось жеста для широких таблиц: вертикальный
+  // свайп отдаём странице, горизонтальный — таблице. Иначе либо таблица
+  // прокручивается не с каждого касания, либо по ней нельзя прокрутить окно.
+  useEffect(() => enableTableTouchScroll(), []);
 
   // Виджет сообщества ведёт на vk.com/app<id>_-<group>#<раздел> — VK передаёт
   // фрагмент в параметре запуска `hash`, по нему сразу открываем нужное окно.
