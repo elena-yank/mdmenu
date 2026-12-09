@@ -910,9 +910,94 @@ a.modal-contact__value:hover {
   border-radius: 10px;
 }
 
+/*
+ * Строка с двумя картинками: выравниваем их по высоте самой низкой.
+ * Высоту (`--row-media-h`) рассчитывает `SectionRowView` по соотношению
+ * сторон, а `object-fit: contain` вписывает каждую картинку в общую высоту
+ * без искажений — более высокая уменьшается и центрируется по горизонтали.
+ */
+.modal-section__row--equal-media .modal-section__cell img {
+  height: var(--row-media-h);
+  object-fit: contain;
+}
+
 .modal-section__photo-link {
   display: block;
   border-radius: 10px;
+}
+
+/* Картинка таблицы, кликабельная для просмотра на весь экран. */
+.modal-section__photo-zoom {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+
+.modal-section__photo-zoom img {
+  transition: opacity 0.2s ease;
+}
+
+.modal-section__photo-zoom:hover img,
+.modal-section__photo-zoom:focus-visible img {
+  opacity: 0.9;
+}
+
+.modal-section__photo-zoom:focus-visible {
+  outline: 2px solid var(--vkui--color_text_link);
+  outline-offset: 2px;
+}
+
+/* Полноэкранный просмотр картинки (лайтбокс). */
+.image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.88);
+  cursor: zoom-out;
+}
+
+.image-lightbox__image {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  cursor: default;
+}
+
+.image-lightbox__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.image-lightbox__close:hover,
+.image-lightbox__close:focus-visible {
+  background: rgba(255, 255, 255, 0.28);
 }
 
 .modal-section__placeholder {

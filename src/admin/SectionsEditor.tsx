@@ -970,7 +970,8 @@ const SectionTableItemEditor = ({
   onMoveDown?: () => void;
 }) => {
   const rows = block.rows;
-  const setRows = (next: SectionRow[]) => onChange({ type: 'table', rows: next });
+  // Сохраняем остальные поля блока (например, `zoomable`), меняя только строки.
+  const setRows = (next: SectionRow[]) => onChange({ ...block, rows: next });
 
   return (
     <div className="admin-row">
@@ -982,6 +983,23 @@ const SectionTableItemEditor = ({
         onMoveUp={onMoveUp}
         onMoveDown={onMoveDown}
       />
+
+      <label className="admin-check">
+        <input
+          type="checkbox"
+          checked={Boolean(block.zoomable)}
+          onChange={(event) =>
+            onChange({ ...block, zoomable: event.target.checked || undefined })
+          }
+        />
+        Картинки открываются на весь экран по клику
+      </label>
+      <p className="admin-hint">
+        Если включено, при клике по любой картинке таблицы она откроется на весь
+        экран для просмотра. Если выключено, клик по картинке ничего не делает
+        (если у неё не задана ссылка).
+      </p>
+
       <div className="admin-rows">
         {rows.map((row, rowIndex) => (
           <SectionRowEditor

@@ -160,8 +160,12 @@ export type SectionContent =
     }
   | { type: 'quote'; text: string; html?: string; style?: BlockStyle }
   | { type: 'divider' }
-  /** Таблица «картинки в ряд + текст» как отдельный элемент в общем потоке. */
-  | { type: 'table'; rows: SectionRow[] }
+  /**
+   * Таблица «картинки в ряд + текст» как отдельный элемент в общем потоке.
+   * Если `zoomable` включено, картинки строк открываются на весь экран по
+   * клику (в отдельном оверлее). Значение задаётся в редакторе таблицы.
+   */
+  | { type: 'table'; rows: SectionRow[]; zoomable?: boolean }
   /** Список прикреплённых файлов как отдельный элемент в общем потоке. */
   | { type: 'attachments'; items: Attachment[] }
   /**

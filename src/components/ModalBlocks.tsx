@@ -3,7 +3,9 @@ import {
   useContext,
   useEffect,
   useRef,
+  useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { CSSProperties, MouseEvent } from 'react';
 import type {
   Attachment,
@@ -50,6 +52,17 @@ interface SectionNavValue {
 const SectionNavContext = createContext<SectionNavValue>({
   activeAnchor: null,
 });
+
+/**
+ * Контекст полноэкранного просмотра картинок. Любая картинка в таблице,
+ * помеченная как кликабельная, обращается к `openImageViewer`, а сам оверлей
+ * рисуется один раз в `ModalBlocks`.
+ */
+interface ImageViewerValue {
+  openImageViewer?: (src: string, alt?: string) => void;
+}
+
+const ImageViewerContext = createContext<ImageViewerValue>({});
 
 const inlineCss = (part: InlineNode): CSSProperties => {
   const css: CSSProperties = {};
@@ -99,16 +112,38 @@ const AttachmentsView = ({ items }: { items: Attachment[] }) => (
   </ul>
 );
 
-const SectionImageView = ({ image }: { image: SectionImage }) => {
+const SectionImageView = ({
+  image,
+  zoomable,
+}: {
+  image: SectionImage;
+  zoomable?: boolean;
+}) => {
+  const { openImageViewer } = useContext(ImageViewerContext);
   const picture = image.src ? (
     <img src={image.src} alt={image.alt ?? ''} loading="lazy" />
   ) : (
     <div className="modal-section__placeholder" aria-hidden="true" />
   );
 
+  // Клик по картинке открывает её на весь экран, если это включено для
+  // таблицы. Когда картинка кликабельна для увеличения, ссылка `href`
+  // не используется — иначе клик уводил бы по адресу вместо просмотра.
+  const canZoom = Boolean(zoomable && image.src && openImageViewer);
+
   return (
     <figure className="modal-section__cell">
-      {image.href && image.src ? (
+      {canZoom ? (
+        <button
+          type="button"
+          className="modal-section__photo-zoom"
+          onClick={() => openImageViewer?.(image.src, image.alt)}
+          title="Открыть картинку на весь экран"
+          aria-label="Открыть картинку на весь экран"
+        >
+          {picture}
+        </button>
+      ) : image.href && image.src ? (
         <a
           className="modal-section__photo-link"
           href={image.href}
@@ -209,18 +244,87 @@ const SectionButtonView = ({
  * краю — тогда ячейка занимает всю ширину, а картинка сохраняет прежний
  * размер и не растягивается.
  */
-const SectionRowView = ({ row }: { row: SectionRow }) => {
+const SectionRowView = ({
+  row,
+  zoomable,
+}: {
+  row: SectionRow;
+  zoomable?: boolean;
+}) => {
   const singleAlign = row.right ? undefined : row.singleAlign;
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  // Уравнивание по высоте имеет смысл только когда в строке две картинки.
+  const equalMedia = Boolean(row.right && row.left.src && row.right.src);
+
+  useEffect(() => {
+    const element = rowRef.current;
+    if (!element || !equalMedia) {
+      return;
+    }
+
+    const applyHeight = () => {
+      const images = Array.from(
+        element.querySelectorAll<HTMLImageElement>('.modal-section__cell img'),
+      );
+      if (images.length < 2) {
+        return;
+      }
+      // Без натуральных размеров общую высоту не посчитать — ждём загрузку.
+      if (
+        images.some(
+          (img) => !img.complete || !img.naturalWidth || !img.naturalHeight,
+        )
+      ) {
+        return;
+      }
+      const width = images[0].clientWidth;
+      // При равной ширине ячейки самая «широкая» картинка самая низкая —
+      // по ней и выравниваем ряд, остальные масштабируются под её высоту.
+      const maxAspect = images.reduce(
+        (max, img) => Math.max(max, img.naturalWidth / img.naturalHeight),
+        0,
+      );
+      if (!width || !maxAspect) {
+        return;
+      }
+      const height = `${width / maxAspect}px`;
+      if (element.style.getPropertyValue('--row-media-h') !== height) {
+        element.style.setProperty('--row-media-h', height);
+      }
+    };
+
+    applyHeight();
+
+    const onLoad = () => applyHeight();
+    element.addEventListener('load', onLoad, true);
+    element.addEventListener('error', onLoad, true);
+
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(applyHeight);
+      observer.observe(element);
+    }
+
+    return () => {
+      element.removeEventListener('load', onLoad, true);
+      element.removeEventListener('error', onLoad, true);
+      observer?.disconnect();
+      element.style.removeProperty('--row-media-h');
+    };
+  }, [equalMedia, row.left.src, row.right?.src]);
+
   return (
     <div
+      ref={rowRef}
       className={
         'modal-section__row' +
-        (singleAlign ? ` modal-section__row--single-${singleAlign}` : '')
+        (singleAlign ? ` modal-section__row--single-${singleAlign}` : '') +
+        (equalMedia ? ' modal-section__row--equal-media' : '')
       }
     >
-      <SectionImageView image={row.left} />
+      <SectionImageView image={row.left} zoomable={zoomable} />
       {row.right ? (
-        <SectionImageView image={row.right} />
+        <SectionImageView image={row.right} zoomable={zoomable} />
       ) : singleAlign ? null : (
         <div className="modal-section__cell modal-section__cell--empty" />
       )}
@@ -503,7 +607,11 @@ const SectionContentView = ({
           return (
             <div key={index} className="modal-section__table">
               {block.rows.map((row) => (
-                <SectionRowView key={row.id} row={row} />
+                <SectionRowView
+                  key={row.id}
+                  row={row}
+                  zoomable={block.zoomable}
+                />
               ))}
             </div>
           );
@@ -702,6 +810,25 @@ export const ModalBlocks = ({
   /** Переход по внутренней ссылке из текста. */
   onNavigate?: (section: string, anchor?: string) => void;
 }) => {
+  // Картинка, открытая на весь экран (или `null`, если просмотр закрыт).
+  const [viewer, setViewer] = useState<{ src: string; alt?: string } | null>(
+    null,
+  );
+
+  // Закрытие полноэкранного просмотра по клавише Esc.
+  useEffect(() => {
+    if (!viewer) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setViewer(null);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [viewer]);
+
   /**
    * Перехватываем клики по внутренним ссылкам (начинаются с `#`).
    * Делегирование работает и для блоков `html`, которые вставляются
@@ -722,10 +849,45 @@ export const ModalBlocks = ({
     onNavigate?.(target.section, target.anchor);
   };
 
+  // Полноэкранный просмотр рендерим порталом в `body`: так оверлей не
+  // зависит от трансформаций и `overflow` модального окна VKUI.
+  const viewerOverlay =
+    viewer && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            className="image-lightbox"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setViewer(null)}
+          >
+            <img
+              className="image-lightbox__image"
+              src={viewer.src}
+              alt={viewer.alt ?? ''}
+              onClick={(event) => event.stopPropagation()}
+            />
+            <button
+              type="button"
+              className="image-lightbox__close"
+              onClick={() => setViewer(null)}
+              aria-label="Закрыть"
+            >
+              ✕
+            </button>
+          </div>,
+          document.body,
+        )
+      : null;
+
   return (
     <SectionNavContext.Provider
       value={{ activeAnchor: activeAnchor ?? null, onNavigate }}
     >
+      <ImageViewerContext.Provider
+        value={{
+          openImageViewer: (src, alt) => setViewer({ src, alt }),
+        }}
+      >
       <div className="modal-body" onClick={handleClick}>
     {groupButtons(blocks).map((group) => {
       if (group.type === 'buttons') {
@@ -929,6 +1091,8 @@ export const ModalBlocks = ({
       }
     })}
       </div>
+      {viewerOverlay}
+      </ImageViewerContext.Provider>
     </SectionNavContext.Provider>
   );
 };
