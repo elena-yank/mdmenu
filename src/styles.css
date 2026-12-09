@@ -986,18 +986,20 @@ a.modal-contact__value:hover {
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 0;
+  border: 1px solid rgba(255, 255, 255, 0.5);
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(0, 0, 0, 0.55);
   color: #fff;
   font-size: 20px;
   line-height: 1;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
   cursor: pointer;
 }
 
 .image-lightbox__close:hover,
 .image-lightbox__close:focus-visible {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(0, 0, 0, 0.78);
+  border-color: rgba(255, 255, 255, 0.85);
 }
 
 /* Стрелки листания картинок одной строки (вперёд/назад). */
@@ -1011,18 +1013,20 @@ a.modal-contact__value:hover {
   width: 48px;
   height: 48px;
   padding: 0;
-  border: 0;
+  border: 1px solid rgba(255, 255, 255, 0.5);
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(0, 0, 0, 0.55);
   color: #fff;
   font-size: 28px;
   line-height: 1;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
   cursor: pointer;
 }
 
 .image-lightbox__nav:hover:not(:disabled),
 .image-lightbox__nav:focus-visible:not(:disabled) {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(0, 0, 0, 0.78);
+  border-color: rgba(255, 255, 255, 0.85);
 }
 
 .image-lightbox__nav:disabled {

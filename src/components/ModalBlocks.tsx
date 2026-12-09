@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type { CSSProperties, MouseEvent } from 'react';
+import type { CSSProperties, MouseEvent, TouchEvent } from 'react';
 import type {
   Attachment,
   BlockStyle,
@@ -925,6 +925,49 @@ export const ModalBlocks = ({
       return { ...current, index: next };
     });
 
+  // Свайп влево/вправо по картинке на телефоне листает строку, не закрывая
+  // просмотр. Клик, который браузер шлёт после свайпа, подавляем, иначе он
+  // закрыл бы просмотр.
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeHandledRef = useRef(false);
+
+  const onViewerTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+    const touch = event.touches[0];
+    if (!touch) {
+      return;
+    }
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+    swipeHandledRef.current = false;
+  };
+
+  const onViewerTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || !viewer || viewer.images.length < 2) {
+      return;
+    }
+    const touch = event.changedTouches[0];
+    if (!touch) {
+      return;
+    }
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    // Свайпом считаем только заметное горизонтальное движение.
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) {
+      return;
+    }
+    swipeHandledRef.current = true;
+    stepViewer(dx < 0 ? 1 : -1);
+  };
+
+  const handleOverlayClick = () => {
+    if (swipeHandledRef.current) {
+      swipeHandledRef.current = false;
+      return;
+    }
+    setViewer(null);
+  };
+
   // Полноэкранный просмотр рендерим порталом в `body`: так оверлей не
   // зависит от трансформаций и `overflow` модального окна VKUI.
   const viewerImage = viewer ? viewer.images[viewer.index] : undefined;
@@ -936,7 +979,9 @@ export const ModalBlocks = ({
             className="image-lightbox"
             role="dialog"
             aria-modal="true"
-            onClick={() => setViewer(null)}
+            onClick={handleOverlayClick}
+            onTouchStart={onViewerTouchStart}
+            onTouchEnd={onViewerTouchEnd}
           >
             {canStep ? (
               <button
