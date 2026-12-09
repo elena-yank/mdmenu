@@ -53,13 +53,20 @@ const SectionNavContext = createContext<SectionNavValue>({
   activeAnchor: null,
 });
 
+/** Картинка, которую можно показать на весь экран. */
+interface ImageViewItem {
+  src: string;
+  alt?: string;
+}
+
 /**
  * Контекст полноэкранного просмотра картинок. Любая картинка в таблице,
  * помеченная как кликабельная, обращается к `openImageViewer`, а сам оверлей
- * рисуется один раз в `ModalBlocks`.
+ * рисуется один раз в `ModalBlocks`. Список `images` и индекс позволяют
+ * листать картинки одной строки (вперёд/назад), не закрывая просмотр.
  */
 interface ImageViewerValue {
-  openImageViewer?: (src: string, alt?: string) => void;
+  openImageViewer?: (images: ImageViewItem[], index: number) => void;
 }
 
 const ImageViewerContext = createContext<ImageViewerValue>({});
@@ -115,9 +122,15 @@ const AttachmentsView = ({ items }: { items: Attachment[] }) => (
 const SectionImageView = ({
   image,
   zoomable,
+  zoomImages,
+  zoomIndex,
 }: {
   image: SectionImage;
   zoomable?: boolean;
+  /** Картинки строки — для листания в полноэкранном просмотре. */
+  zoomImages?: ImageViewItem[];
+  /** Индекс этой картинки в `zoomImages`. */
+  zoomIndex?: number;
 }) => {
   const { openImageViewer } = useContext(ImageViewerContext);
   const picture = image.src ? (
@@ -131,13 +144,30 @@ const SectionImageView = ({
   // не используется — иначе клик уводил бы по адресу вместо просмотра.
   const canZoom = Boolean(zoomable && image.src && openImageViewer);
 
+  const openZoom = () => {
+    if (!openImageViewer || !image.src) {
+      return;
+    }
+    // Если известен весь ряд картинок, передаём его целиком, чтобы в
+    // полноэкранном просмотре можно было листать вперёд и назад.
+    const images =
+      zoomImages && zoomImages.length > 0
+        ? zoomImages
+        : [{ src: image.src, alt: image.alt }];
+    const start =
+      zoomIndex !== undefined && zoomIndex >= 0 && zoomIndex < images.length
+        ? zoomIndex
+        : 0;
+    openImageViewer(images, start);
+  };
+
   return (
     <figure className="modal-section__cell">
       {canZoom ? (
         <button
           type="button"
           className="modal-section__photo-zoom"
-          onClick={() => openImageViewer?.(image.src, image.alt)}
+          onClick={openZoom}
           title="Открыть картинку на весь экран"
           aria-label="Открыть картинку на весь экран"
         >
@@ -313,6 +343,16 @@ const SectionRowView = ({
     };
   }, [equalMedia, row.left.src, row.right?.src]);
 
+  // Картинки строки — чтобы в полноэкранном просмотре листать обе.
+  const zoomImages: ImageViewItem[] = zoomable
+    ? [
+        ...(row.left.src ? [{ src: row.left.src, alt: row.left.alt }] : []),
+        ...(row.right?.src
+          ? [{ src: row.right.src, alt: row.right.alt }]
+          : []),
+      ]
+    : [];
+
   return (
     <div
       ref={rowRef}
@@ -322,9 +362,19 @@ const SectionRowView = ({
         (equalMedia ? ' modal-section__row--equal-media' : '')
       }
     >
-      <SectionImageView image={row.left} zoomable={zoomable} />
+      <SectionImageView
+        image={row.left}
+        zoomable={zoomable}
+        zoomImages={zoomImages}
+        zoomIndex={row.left.src ? 0 : -1}
+      />
       {row.right ? (
-        <SectionImageView image={row.right} zoomable={zoomable} />
+        <SectionImageView
+          image={row.right}
+          zoomable={zoomable}
+          zoomImages={zoomImages}
+          zoomIndex={row.left.src ? 1 : 0}
+        />
       ) : singleAlign ? null : (
         <div className="modal-section__cell modal-section__cell--empty" />
       )}
@@ -810,12 +860,13 @@ export const ModalBlocks = ({
   /** Переход по внутренней ссылке из текста. */
   onNavigate?: (section: string, anchor?: string) => void;
 }) => {
-  // Картинка, открытая на весь экран (или `null`, если просмотр закрыт).
-  const [viewer, setViewer] = useState<{ src: string; alt?: string } | null>(
-    null,
-  );
+  // Картинки, открытые на весь экран, и индекс текущей (или `null`).
+  const [viewer, setViewer] = useState<{
+    images: ImageViewItem[];
+    index: number;
+  } | null>(null);
 
-  // Закрытие полноэкранного просмотра по клавише Esc.
+  // Закрытие по Esc и листание картинок стрелками ←/→.
   useEffect(() => {
     if (!viewer) {
       return;
@@ -823,6 +874,18 @@ export const ModalBlocks = ({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setViewer(null);
+      } else if (event.key === 'ArrowLeft') {
+        setViewer((current) =>
+          current && current.index > 0
+            ? { ...current, index: current.index - 1 }
+            : current,
+        );
+      } else if (event.key === 'ArrowRight') {
+        setViewer((current) =>
+          current && current.index < current.images.length - 1
+            ? { ...current, index: current.index + 1 }
+            : current,
+        );
       }
     };
     document.addEventListener('keydown', onKeyDown);
@@ -849,10 +912,25 @@ export const ModalBlocks = ({
     onNavigate?.(target.section, target.anchor);
   };
 
+  // Листание картинок строки без закрытия просмотра.
+  const stepViewer = (delta: number) =>
+    setViewer((current) => {
+      if (!current) {
+        return current;
+      }
+      const next = current.index + delta;
+      if (next < 0 || next >= current.images.length) {
+        return current;
+      }
+      return { ...current, index: next };
+    });
+
   // Полноэкранный просмотр рендерим порталом в `body`: так оверлей не
   // зависит от трансформаций и `overflow` модального окна VKUI.
+  const viewerImage = viewer ? viewer.images[viewer.index] : undefined;
+  const canStep = Boolean(viewer && viewer.images.length > 1);
   const viewerOverlay =
-    viewer && typeof document !== 'undefined'
+    viewer && viewerImage && typeof document !== 'undefined'
       ? createPortal(
           <div
             className="image-lightbox"
@@ -860,12 +938,45 @@ export const ModalBlocks = ({
             aria-modal="true"
             onClick={() => setViewer(null)}
           >
+            {canStep ? (
+              <button
+                type="button"
+                className="image-lightbox__nav image-lightbox__nav--prev"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  stepViewer(-1);
+                }}
+                disabled={viewer.index === 0}
+                aria-label="Предыдущая картинка"
+              >
+                ‹
+              </button>
+            ) : null}
             <img
               className="image-lightbox__image"
-              src={viewer.src}
-              alt={viewer.alt ?? ''}
+              src={viewerImage.src}
+              alt={viewerImage.alt ?? ''}
               onClick={(event) => event.stopPropagation()}
             />
+            {canStep ? (
+              <button
+                type="button"
+                className="image-lightbox__nav image-lightbox__nav--next"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  stepViewer(1);
+                }}
+                disabled={viewer.index === viewer.images.length - 1}
+                aria-label="Следующая картинка"
+              >
+                ›
+              </button>
+            ) : null}
+            {canStep ? (
+              <div className="image-lightbox__counter">
+                {viewer.index + 1} / {viewer.images.length}
+              </div>
+            ) : null}
             <button
               type="button"
               className="image-lightbox__close"
@@ -885,7 +996,7 @@ export const ModalBlocks = ({
     >
       <ImageViewerContext.Provider
         value={{
-          openImageViewer: (src, alt) => setViewer({ src, alt }),
+          openImageViewer: (images, index) => setViewer({ images, index }),
         }}
       >
       <div className="modal-body" onClick={handleClick}>
